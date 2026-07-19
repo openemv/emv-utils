@@ -2,7 +2,7 @@
  * @file isocodes_lookup.cpp
  * @brief Wrapper for iso-codes package
  *
- * Copyright 2021, 2023 Leon Lynch
+ * Copyright 2021, 2023, 2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -32,10 +32,15 @@
 // C linkage in the headers, which means it must be specified explicitly here
 // to avoid C++ linkage and to ensure successful library linkage.
 #include <sys/cdefs.h>
+// Some versions of json-c headers have unused static inline functions that
+// trigger -Wunused-function
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
 __BEGIN_DECLS
 #include <json-c/json.h>
 #include <json-c/json_visit.h>
 __END_DECLS
+#pragma GCC diagnostic pop
 
 typedef bool (*isocodes_list_append_func_t)(json_object* jso);
 
