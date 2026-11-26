@@ -98,8 +98,9 @@ int emv_c3_read_application_data(struct emv_ctx_t* ctx);
  * during GET PROCESSING OPTIONS and the Terminal Transaction Qualifiers (TTQ).
  *
  * If the card did not provide @ref EMV_TAG_9F27_CRYPTOGRAM_INFORMATION_DATA,
- * this function will determine the cryptogram type from
- * @ref EMV_TAG_9F10_ISSUER_APPLICATION_DATA instead.
+ * this function will extract it from
+ * @ref EMV_TAG_9F10_ISSUER_APPLICATION_DATA and push it onto
+ * @ref emv_ctx_t.icc instead.
  *
  * @note Unlike @ref emv_card_action_analysis(), this function does not
  *       perform GENERATE APPLICATION CRYPTOGRAM and only considers the
@@ -107,6 +108,7 @@ int emv_c3_read_application_data(struct emv_ctx_t* ctx);
  *       is pushed by @ref emv_c3_offline_completion().
  *
  * @remark See EMV Contactless Book C-3 v2.12, 5.4.3
+ * @remark See EMV Contactless Book C-3 v2.12, Annex A.2
  *
  * @param ctx EMV processing context
  *

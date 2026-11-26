@@ -378,6 +378,7 @@ exit:
 
 int emv_c3_card_action_analysis(struct emv_ctx_t* ctx)
 {
+	int r;
 	const struct emv_tlv_t* ttq;
 	const struct emv_tlv_t* cid;
 	uint8_t cid_value;
@@ -424,6 +425,22 @@ int emv_c3_card_action_analysis(struct emv_ctx_t* ctx)
 			return EMV_OUTCOME_DECLINED;
 		}
 		cid_value = (iad->value[4] & 0x30) << 2;
+
+		// Create Cryptogram Information Data (field 9F27)
+		r = emv_tlv_list_push(
+			&ctx->icc,
+			EMV_TAG_9F27_CRYPTOGRAM_INFORMATION_DATA,
+			1,
+			&cid_value,
+			0
+		);
+		if (r) {
+			emv_debug_trace_msg("emv_tlv_list_push() failed; r=%d", r);
+
+			// Internal error; terminate session
+			emv_debug_error("Internal error");
+			return EMV_ERROR_INTERNAL;
+		}
 	}
 
 	// Determine Card Action Analysis outcome

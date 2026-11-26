@@ -50,6 +50,7 @@ struct test_t {
 	const uint8_t* ttq;
 
 	int expected_result;
+	const uint8_t* expected_cid;
 };
 
 static const struct test_t test[] = {
@@ -129,6 +130,7 @@ static const struct test_t test[] = {
 		.ttq = test_ttq,
 
 		.expected_result = EMV_OUTCOME_APPROVED,
+		.expected_cid = (uint8_t[]){ EMV_CID_APPLICATION_CRYPTOGRAM_TYPE_TC },
 	},
 
 	{
@@ -142,6 +144,7 @@ static const struct test_t test[] = {
 		.ttq = test_ttq,
 
 		.expected_result = EMV_OUTCOME_DECLINED,
+		.expected_cid = (uint8_t[]){ EMV_CID_APPLICATION_CRYPTOGRAM_TYPE_AAC },
 	},
 
 	{
@@ -155,6 +158,7 @@ static const struct test_t test[] = {
 		.ttq = test_ttq,
 
 		.expected_result = 0,
+		.expected_cid = (uint8_t[]){ EMV_CID_APPLICATION_CRYPTOGRAM_TYPE_ARQC },
 	},
 
 	{
@@ -295,6 +299,17 @@ int main(void)
 			fprintf(stderr, "Unexpected emv_c3_card_action_analysis() result; error %d: %s\n", r, r < 0 ? emv_error_get_string(r) : emv_outcome_get_string(r));
 			r = 1;
 			goto exit;
+		}
+		if (test[i].expected_cid) {
+			const struct emv_tlv_t* cid;
+
+			cid = emv_tlv_list_find_const(&emv.icc, EMV_TAG_9F27_CRYPTOGRAM_INFORMATION_DATA);
+			if (!cid || cid->length != 1 || cid->value[0] != test[i].expected_cid[0]) {
+				fprintf(stderr, "Constructed CID not found or incorrect\n");
+				print_emv_tlv_list(&emv.icc);
+				r = 1;
+				goto exit;
+			}
 		}
 
 		r = emv_ctx_clear(&emv);
