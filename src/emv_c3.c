@@ -27,6 +27,7 @@
 #include "emv_oda.h"
 #include "emv_tags.h"
 #include "emv_fields.h"
+#include "emv_date.h"
 
 #define EMV_DEBUG_SOURCE EMV_DEBUG_SOURCE_EMV
 #include "emv_debug.h"
@@ -473,6 +474,193 @@ int emv_c3_card_action_analysis(struct emv_ctx_t* ctx)
 	}
 
 	return outcome;
+}
+
+int emv_c3_processing_restrictions(
+	struct emv_ctx_t* ctx,
+	bool* online_required,
+	bool* decline_required
+)
+{
+	const struct emv_tlv_t* term_country_code;
+	const struct emv_tlv_t* addl_term_caps;
+	const struct emv_tlv_t* txn_type;
+	const struct emv_tlv_t* txn_date;
+	const struct emv_tlv_t* cid;
+	const struct emv_tlv_t* ctq;
+	const struct emv_tlv_t* auc;
+	const struct emv_tlv_t* issuer_country_code;
+	bool domestic = false;
+
+	if (!ctx || !online_required || !decline_required) {
+		emv_debug_trace_msg("ctx=%p, online_required=%p, decline_required=%p",
+			ctx, online_required, decline_required);
+		emv_debug_error("Invalid parameter");
+		return EMV_ERROR_INVALID_PARAMETER;
+	}
+
+	emv_debug_info("Processing restrictions");
+
+	// Ensure mandatory configuration fields are present and have valid length
+	term_country_code = emv_config_data_get(ctx, EMV_TAG_9F1A_TERMINAL_COUNTRY_CODE);
+	if (!term_country_code || term_country_code->length != 2) {
+		emv_debug_trace_msg("term_country_code=%p, term_country_code->length=%u",
+			term_country_code, term_country_code ? term_country_code->length : 0);
+		emv_debug_error("Terminal Country Code (9F1A) not found or invalid");
+		return EMV_ERROR_INVALID_CONFIG;
+	}
+	addl_term_caps = emv_config_data_get(ctx, EMV_TAG_9F40_ADDITIONAL_TERMINAL_CAPABILITIES);
+	if (!addl_term_caps || addl_term_caps->length != 5) {
+		emv_debug_trace_msg("addl_term_caps=%p, addl_term_caps->length=%u",
+			addl_term_caps, addl_term_caps ? addl_term_caps->length : 0);
+		emv_debug_error("Additional Terminal Capabilities (9F40) not found or invalid");
+		return EMV_ERROR_INVALID_CONFIG;
+	}
+
+	// Ensure mandatory transaction parameters are present and have valid length
+	txn_type = emv_tlv_list_find_const(&ctx->params, EMV_TAG_9C_TRANSACTION_TYPE);
+	if (!txn_type || txn_type->length != 1) {
+		emv_debug_trace_msg("txn_type=%p, txn_type->length=%u",
+			txn_type, txn_type ? txn_type->length : 0);
+		emv_debug_error("Transaction Type (9C) not found or invalid");
+		return EMV_ERROR_INVALID_PARAMETER;
+	}
+	txn_date = emv_tlv_list_find_const(&ctx->params, EMV_TAG_9A_TRANSACTION_DATE);
+	if (!txn_date || txn_date->length != 3) {
+		emv_debug_trace_msg("txn_date=%p, txn_date->length=%u",
+			txn_date, txn_date ? txn_date->length : 0);
+		emv_debug_error("Transaction Date (9A) not found or invalid");
+		return EMV_ERROR_INVALID_PARAMETER;
+	}
+
+	// Card Transaction Qualifiers (field 9F6C) is optional
+	ctq = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_9F6C_CTQ);
+	if (ctq && ctq->length != 2) {
+		ctq = NULL;
+	}
+
+	// Cryptogram Information Data (field 9F27) is either provided by the card
+	// or created by emv_c3_card_action_analysis(), but may be absent or
+	// invalid if emv_c3_card_action_analysis() indicated decline
+	cid = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_9F27_CRYPTOGRAM_INFORMATION_DATA);
+	if (cid &&
+		cid->length == 1 &&
+		(cid->value[0] & EMV_CID_APPLICATION_CRYPTOGRAM_TYPE_MASK) == EMV_CID_APPLICATION_CRYPTOGRAM_TYPE_TC
+	) {
+		const struct emv_tlv_t* app_expiration_date;
+
+		// Application Expiration Date (field 5F24) is optional for kernel C-3
+		// and the application is considered expired if it is not provided
+		// See EMV Contactless Book C-3 v2.12, 5.5.1.1
+		app_expiration_date = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_5F24_APPLICATION_EXPIRATION_DATE);
+		if (emv_date_is_expired(txn_date, app_expiration_date)) {
+			emv_debug_info("Application is expired");
+			if (ctq && (ctq->value[0] & EMV_CTQ_ONLINE_IF_APPLICATION_EXPIRED)) {
+				emv_debug_info("Online processing is required if application is expired");
+				*online_required = true;
+			} else {
+				emv_debug_info("Decline is required if application is expired");
+				*decline_required = true;
+			}
+		} else {
+			emv_debug_info("Application is not expired");
+		}
+
+		// NOTE: This implementation does not support the Terminal Exception
+		// File check
+		// See EMV Contactless Book C-3 v2.12, 5.5.1.2
+	}
+
+	// Application Usage Control (field 9F07) and Issuer Country Code (field
+	// 5F28) are optional for kernel C-3
+	auc = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_9F07_APPLICATION_USAGE_CONTROL);
+	if (auc && auc->length != 2) {
+		auc = NULL;
+	}
+	issuer_country_code = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_5F28_ISSUER_COUNTRY_CODE);
+	if (issuer_country_code && issuer_country_code->length != 2) {
+		issuer_country_code = NULL;
+	}
+
+	// Determine whether it is a domestic transaction
+	if (issuer_country_code &&
+		memcmp(issuer_country_code->value, term_country_code->value, term_country_code->length) == 0
+	) {
+		domestic = true;
+	}
+
+	// Additional Terminal Capabilities (field 9F40) indicates whether the
+	// reader supports cash and cashback transactions and therefore also
+	// determines whether the Application Usage Control (field 9F07) checks are
+	// enabled
+
+	// Application Usage Control - Manual Cash Transactions
+	// See EMV Contactless Book C-3 v2.12, 5.5.1.3
+	if ((addl_term_caps->value[0] & EMV_ADDL_TERM_CAPS_TXN_TYPE_CASH) &&
+		txn_type->value[0] == EMV_TRANSACTION_TYPE_CASH
+	) {
+		bool allowed = false;
+
+		if (auc && issuer_country_code) {
+			if (domestic &&
+				(auc->value[0] & EMV_AUC_DOMESTIC_CASH)
+			) {
+				emv_debug_info("AUC allows domestic cash transaction");
+				allowed = true;
+			}
+			if (!domestic &&
+				(auc->value[0] & EMV_AUC_INTERNATIONAL_CASH)
+			) {
+				emv_debug_info("AUC allows international cash transaction");
+				allowed = true;
+			}
+		}
+
+		if (!allowed) {
+			emv_debug_info("AUC does not allow cash transaction");
+			if (ctq && (ctq->value[0] & EMV_CTQ_SWITCH_INTERFACE_IF_CASH)) {
+				emv_debug_info("Switch interface for cash transaction");
+				return EMV_OUTCOME_TRY_ANOTHER_INTERFACE;
+			}
+
+			*decline_required = true;
+		}
+	}
+
+	// Application Usage Control - Cashback Transactions
+	// See EMV Contactless Book C-3 v2.12, 5.5.1.4
+	if ((addl_term_caps->value[0] & EMV_ADDL_TERM_CAPS_TXN_TYPE_CASHBACK) &&
+		txn_type->value[0] == EMV_TRANSACTION_TYPE_CASHBACK
+	) {
+		bool allowed = false;
+
+		if (auc && issuer_country_code) {
+			if (domestic &&
+				(auc->value[1] & EMV_AUC_DOMESTIC_CASHBACK)
+			) {
+				emv_debug_info("AUC allows domestic cashback transaction");
+				allowed = true;
+			}
+			if (!domestic &&
+				(auc->value[1] & EMV_AUC_INTERNATIONAL_CASHBACK)
+			) {
+				emv_debug_info("AUC allows international cashback transaction");
+				allowed = true;
+			}
+		}
+
+		if (!allowed) {
+			emv_debug_info("AUC does not allow cashback transaction");
+			if (ctq && (ctq->value[0] & EMV_CTQ_SWITCH_INTERFACE_IF_CASHBACK)) {
+				emv_debug_info("Switch interface for cashback transaction");
+				return EMV_OUTCOME_TRY_ANOTHER_INTERFACE;
+			}
+
+			*decline_required = true;
+		}
+	}
+
+	return 0;
 }
 
 int emv_c3_offline_completion(

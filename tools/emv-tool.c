@@ -30,7 +30,6 @@
 #include "emv_strings.h"
 #include "emv_tlv.h"
 #include "emv_app.h"
-#include "emv_date.h"
 #include "emv_ep.h"
 #include "emv_c2.h"
 #include "emv_c3.h"
@@ -892,40 +891,10 @@ static int emv_txn_c3_process(struct emv_ctx_t* emv)
 		ctq = NULL;
 	}
 
-	// NOTE: Processing Restrictions apply when the card indicates TC, but
-	// emv_c3_card_action_analysis() overrides approval when the reader
-	// requires online cryptogram. Therefore, this implementation only applies
-	// Processing restrictions when neither online cryptogram nor decline are
-	// are indicated.
-	if (!online_required && !decline_required) {
-		const struct emv_tlv_t* txn_date;
-		const struct emv_tlv_t* app_expiration_date;
-
-		printf("\nProcessing restrictions\n");
-
-		txn_date = emv_tlv_list_find_const(&emv->params, EMV_TAG_9A_TRANSACTION_DATE);
-		if (!txn_date || txn_date->length != 3) {
-			// Presence of Transaction Date (field 9A) should have been
-			// confirmed by emv_ctx_prepare_txn()
-			emv_debug_error("Transaction Date (9A) not found or invalid");
-			return EMV_ERROR_INTERNAL;
-		}
-
-		// Application Expiration Date (field 5F24) is optional for kernel C-3
-		// and the application is considered expired if it is not provided
-		// See EMV Contactless Book C-3 v2.12, 5.5.1.1
-		app_expiration_date = emv_tlv_list_find_const(&emv->icc, EMV_TAG_5F24_APPLICATION_EXPIRATION_DATE);
-		if (emv_date_is_expired(txn_date, app_expiration_date)) {
-			emv_debug_info("Application is expired");
-			if (ctq && (ctq->value[0] & EMV_CTQ_ONLINE_IF_APPLICATION_EXPIRED)) {
-				emv_debug_info("Card requires online processing if application is expired");
-				online_required = true;
-			} else {
-				decline_required = true;
-			}
-		} else {
-			emv_debug_info("Application is not expired");
-		}
+	printf("\nProcessing restrictions\n");
+	r = emv_c3_processing_restrictions(emv, &online_required, &decline_required);
+	if (r) {
+		return r;
 	}
 
 	if (!online_required && !decline_required) {

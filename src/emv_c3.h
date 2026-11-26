@@ -119,6 +119,43 @@ int emv_c3_read_application_data(struct emv_ctx_t* ctx);
 int emv_c3_card_action_analysis(struct emv_ctx_t* ctx);
 
 /**
+ * Perform Processing Restrictions for kernel C-3 to determine the
+ * compatibility of this implementation and the current configuration with the
+ * card application.
+ *
+ * The following compatibility checks will be performed:
+ * - Application Expiration Date
+ * - Application Usage Control
+ *
+ * While performing the compatibility checks, this function will update the
+ * indicator parameters to reflect the impact of the compatibility checks.
+ *
+ * This function will use the values of @ref EMV_TAG_9C_TRANSACTION_TYPE and
+ * @ref EMV_TAG_9F40_ADDITIONAL_TERMINAL_CAPABILITIES to determine whether the
+ * processing restrictions for cash and cashback should be applied.
+ *
+ * @note This function relies on @ref EMV_TAG_9F27_CRYPTOGRAM_INFORMATION_DATA
+ *       as provided by the card or created by
+ *       @ref emv_c3_card_action_analysis().
+ * @note This function does not implement the Terminal Exception File check.
+ *
+ * @remark See EMV Contactless Book C-3 v2.12, 5.5
+ *
+ * @param ctx EMV processing context
+ * @param online_required Online Required by Reader Indicator
+ * @param decline_required Decline Required by Reader Indicator
+ *
+ * @return Zero for success
+ * @return Less than zero for errors. See @ref emv_error_t
+ * @return Greater than zero for EMV processing outcome. See @ref emv_outcome_t
+ */
+int emv_c3_processing_restrictions(
+	struct emv_ctx_t* ctx,
+	bool* online_required,
+	bool* decline_required
+);
+
+/**
  * Perform Offline Completion for kernel C-3 by determining the outcome from
  * the Online Required by Reader Indicator, the Decline Required by Reader
  * Indicator and the Terminal Transaction Qualifiers (TTQ).
