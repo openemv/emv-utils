@@ -886,6 +886,192 @@ exit:
 	return r;
 }
 
+int emv_oda_apply_fdda(struct emv_ctx_t* ctx)
+{
+	int r;
+	const struct emv_tlv_t* un;
+	const struct emv_tlv_t* card_auth_data;
+	const struct emv_tlv_t* enc_sdad;
+	struct emv_rsa_icc_pkey_t icc_pkey;
+	// Default DDOL for fDDA version '01'
+	// See EMV Contactless Book C-3 v2.12, Annex C.1, Table C-1
+	uint8_t fdda_ddol[] = {
+		0x9F, 0x37, 0x04, // Unpredictable Number (field 9F37)
+		0x9F, 0x02, 0x06, // Amount, Authorised (field 9F02)
+		0x5F, 0x2A, 0x02, // Transaction Currency Code (field 5F2A)
+		0x9F, 0x69, 0x00, // Card Authentication Related Data (field 9F69)
+	};
+	struct emv_tlv_sources_t sources = EMV_TLV_SOURCES_INIT;
+	uint8_t fdda_data_buf[EMV_CAPDU_DATA_MAX];
+	size_t fdda_data_len = sizeof(fdda_data_buf);
+	struct emv_rsa_sdad_t sdad;
+
+	if (!ctx) {
+		emv_debug_trace_msg("ctx=%p", ctx);
+		emv_debug_error("Invalid parameter");
+		return EMV_ODA_ERROR_INVALID_PARAMETER;
+	}
+	if (!ctx->aid) {
+		emv_debug_trace_msg("aid=%p", ctx->aid);
+		emv_debug_error("Invalid context variable");
+		return EMV_ODA_ERROR_INVALID_PARAMETER;
+	}
+
+	un = emv_tlv_list_find_const(&ctx->terminal, EMV_TAG_9F37_UNPREDICTABLE_NUMBER);
+	if (!un) {
+		// Unpredictable Number should have been created by
+		// emv_ep_create_common_kernel_data()
+		emv_debug_error("Unpredictable Number not found");
+		return EMV_ODA_ERROR_INTERNAL;
+	}
+
+	emv_debug_info("Select fast Dynamic Data Authentication (fDDA)");
+	ctx->oda.method = EMV_ODA_METHOD_FDDA;
+
+	// fDDA fails if AIP indicates that DDA is not supported
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	if (!ctx->aip || !(ctx->aip->value[0] & EMV_AIP_DDA_SUPPORTED)) {
+		emv_debug_error("AIP indicates that DDA is not supported");
+		return EMV_ODA_FDDA_FAILED;
+	}
+
+	// Mandatory data objects for fDDA
+	// See EMV Contactless Book C-3 v2.12, Annex A.2
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	card_auth_data = emv_tlv_list_find_const(&ctx->icc, EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA);
+	enc_sdad = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA);
+	if (!card_auth_data || !enc_sdad) {
+		emv_debug_trace_msg("card_auth_data=%p, enc_sdad=%p", card_auth_data, enc_sdad);
+		emv_debug_error("Mandatory data object missing for fDDA");
+		return EMV_ODA_ICC_DATA_MISSING;
+	}
+
+	// Validate Card Authentication Related Data (field 9F69)
+	// See EMV Contactless Book C-3 v2.12, Annex A.2
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	if (card_auth_data->length < 5 || card_auth_data->length > 16) {
+		emv_debug_trace_data("9F69", card_auth_data->value, card_auth_data->length);
+		emv_debug_error("Card Authentication Related Data (9F69) invalid");
+		return EMV_ODA_FDDA_FAILED;
+	}
+	if (card_auth_data->value[0] != 0x01) {
+		emv_debug_error("Unsupported fDDA version 0x%02X", card_auth_data->value[0]);
+		return EMV_ODA_FDDA_FAILED;
+	}
+
+	// fDDA is not possible without the records for offline data authentication
+	// See EMV Contactless Book C-3 v2.12, 2.4.1
+	// See EMV Contactless Book C-3 v2.12, Annex A.2
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	if (!ctx->oda.record_buf) {
+		emv_debug_error("Records for offline data authentication not found");
+		return EMV_ODA_ICC_DATA_MISSING;
+	}
+
+	// Authenticate static application data and retrieve ICC public key
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	// See EMV 4.4 Book 2, 6.1 - 6.4
+	r = emv_oda_apply_sad_auth(ctx, &icc_pkey);
+	if (r) {
+		emv_debug_trace_msg("emv_oda_apply_sad_auth() failed; r=%d", r);
+
+		if (r < 0 || r == EMV_ODA_ICC_DATA_MISSING) {
+			// Return error as-is
+			goto exit;
+		}
+
+		if (r == EMV_ODA_SAD_AUTH_FAILED) {
+			r = EMV_ODA_FDDA_FAILED;
+			goto exit;
+		}
+
+		emv_debug_error("Internal error");
+		r = EMV_ODA_ERROR_INTERNAL;
+		goto exit;
+	}
+
+	// Prepare default DDOL using actual length of Card Authentication Related
+	// Data (field 9F69)
+	// See EMV Contactless Book C-3 v2.12, Annex C.1, Table C-1
+	fdda_ddol[sizeof(fdda_ddol) - 1] = card_auth_data->length;
+
+	// Prepare ordered data sources
+	r = emv_tlv_sources_init_from_ctx(&sources, ctx);
+	if (r) {
+		emv_debug_trace_msg("emv_tlv_sources_init_from_ctx() failed; r=%d", r);
+		emv_debug_error("Failed to build fDDA sources");
+		r = EMV_ODA_ERROR_INTERNAL;
+		goto exit;
+	}
+
+	// Build terminal dynamic data
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	// See EMV 4.4 Book 3, 5.4
+	r = emv_dol_build_data(
+		fdda_ddol,
+		sizeof(fdda_ddol),
+		&sources,
+		fdda_data_buf,
+		&fdda_data_len
+	);
+	if (r) {
+		emv_debug_trace_msg("emv_dol_build_data() failed; r=%d", r);
+		emv_debug_error("Failed to build fDDA data");
+		r = EMV_ODA_ERROR_INTERNAL;
+		goto exit;
+	}
+
+	// Retrieve Signed Dynamic Application Data (SDAD). This also ensures that
+	// the Signed Data Format is '05' as required for offline approval.
+	// See EMV Contactless Book C-3 v2.12, Annex C.1
+	// See EMV 4.4 Book 2, 6.5.2
+	r = emv_rsa_retrieve_sdad(
+		enc_sdad->value,
+		enc_sdad->length,
+		&icc_pkey,
+		fdda_data_buf,
+		fdda_data_len,
+		&sdad
+	);
+	if (r) {
+		emv_debug_trace_msg("emv_rsa_retrieve_sdad() failed; r=%d", r);
+		if (r < 0) {
+			emv_debug_error("Failed to retrieve Signed Dynamic Application Data");
+		} else {
+			emv_debug_error("Failed to validate Signed Dynamic Application Data hash");
+		}
+		r = EMV_ODA_FDDA_FAILED;
+		goto exit;
+	}
+	emv_debug_info("Valid Signed Dynamic Application Data hash");
+
+	// Create ICC Dynamic Number (field 9F4C)
+	// See EMV 4.4 Book 2, 6.5.2 (page 64)
+	r = emv_tlv_list_push(
+		&ctx->icc,
+		EMV_TAG_9F4C_ICC_DYNAMIC_NUMBER,
+		sdad.icc_dynamic_number_len,
+		sdad.icc_dynamic_number,
+		0
+	);
+	if (r) {
+		emv_debug_trace_msg("emv_tlv_list_push() failed; r=%d", r);
+		emv_debug_error("Internal error");
+		r = EMV_ODA_ERROR_INTERNAL;
+		goto exit;
+	}
+
+	// Successful fDDA processing
+	emv_debug_info("Fast Dynamic Data Authentication (fDDA) succeeded");
+	r = 0;
+	goto exit;
+
+exit:
+	// Cleanse ICC public key because it contains the PAN
+	crypto_cleanse(&icc_pkey, sizeof(icc_pkey));
+	return r;
+}
+
 int emv_oda_process_genac(
 	struct emv_ctx_t* ctx,
 	struct emv_tlv_list_t* genac_list

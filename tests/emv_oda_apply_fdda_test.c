@@ -1,0 +1,413 @@
+/**
+ * @file emv_oda_apply_fdda_test.c
+ * @brief Unit tests for Fast Dynamic Data Authentication (fDDA)
+ *
+ * Copyright 2026 Leon Lynch
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this program. If not, see
+ * <https://www.gnu.org/licenses/>.
+ */
+
+#include "emv.h"
+#include "emv_oda.h"
+#include "emv_capk.h"
+#include "emv_tlv.h"
+#include "emv_tags.h"
+#include "emv_fields.h"
+
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+
+// For debug output
+#include "emv_debug.h"
+#include "print_helpers.h"
+
+// Visa Credit/Debit
+static const uint8_t test_aid[] = { 0xA0, 0x00, 0x00, 0x00, 0x03, 0x10, 0x10 };
+
+// Transaction data provided by GET PROCESSING OPTIONS
+static const uint8_t test_un[] = { 0x8D, 0x7B, 0x05, 0xD2 };
+static const uint8_t test_amount[] = { 0x00, 0x00, 0x00, 0x00, 0x12, 0x34 };
+static const uint8_t test_txn_currency_code[] = { 0x09, 0x78 };
+static const uint8_t test_txn_date[] = { 0x20, 0x11, 0x12 };
+
+struct test_t {
+	const char* name;
+
+	struct emv_tlv_t* icc_data;
+	const uint8_t* oda_record;
+	size_t oda_record_len;
+
+	int expected_result;
+};
+
+static const struct test_t test[] = {
+	{
+		.name = "Valid fDDA",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ 0x20, 0x00 }, 0 }}, NULL },
+			{ {{ EMV_TAG_94_APPLICATION_FILE_LOCATOR, 20, (uint8_t[]){
+				0x08, 0x03, 0x03, 0x00, 0x10, 0x01, 0x03, 0x00, 0x10, 0x05, 0x05, 0x00, 0x18, 0x01, 0x01, 0x01,
+				0x18, 0x03, 0x03, 0x00,
+			}, 0 }}, NULL },
+			{ {{ EMV_TAG_8F_CERTIFICATION_AUTHORITY_PUBLIC_KEY_INDEX, 1, (uint8_t[]){ 0x94 }, 0 }}, NULL },
+			{ {{ EMV_TAG_92_ISSUER_PUBLIC_KEY_REMAINDER, 0, NULL, 0 }}, NULL },
+			{ {{ EMV_TAG_9F32_ISSUER_PUBLIC_KEY_EXPONENT, 1, (uint8_t[]){ 0x03 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F47_ICC_PUBLIC_KEY_EXPONENT, 1, (uint8_t[]){ 0x03 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F49_DDOL, 3, (uint8_t[]){ 0x9F, 0x37, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_TAG_90_ISSUER_PUBLIC_KEY_CERTIFICATE, 248, (uint8_t[]){
+				0x66, 0x5C, 0xD6, 0x5C, 0x20, 0xDE, 0xAE, 0x63, 0x8C, 0x73, 0x20, 0xEA, 0x01, 0x1E, 0x5E, 0x2B,
+				0x33, 0xFC, 0x50, 0x70, 0xFF, 0x7D, 0x15, 0x3D, 0x74, 0xFE, 0x9A, 0x01, 0xAB, 0xFF, 0x0B, 0x95,
+				0x87, 0xB3, 0x77, 0x9C, 0x52, 0x45, 0x77, 0xF8, 0xA5, 0x7C, 0x19, 0x92, 0x3B, 0x39, 0xCD, 0x3F,
+				0x5C, 0xCD, 0xD4, 0x57, 0xD3, 0x60, 0xDC, 0x26, 0x19, 0xCD, 0xBB, 0x94, 0x32, 0x87, 0x77, 0xBB,
+				0x90, 0x5E, 0x1C, 0xB7, 0x9E, 0x28, 0x04, 0x58, 0xF6, 0x0C, 0x8C, 0x55, 0x93, 0xEF, 0xD2, 0x2D,
+				0x63, 0x85, 0x51, 0x2B, 0x11, 0xB7, 0xF2, 0xEA, 0xFE, 0x11, 0x84, 0xCF, 0x90, 0x66, 0xB9, 0xB4,
+				0x7A, 0x0B, 0xF8, 0x32, 0x04, 0x50, 0x66, 0x35, 0x9A, 0xE4, 0x65, 0x47, 0x3D, 0x31, 0xB9, 0xF8,
+				0x30, 0xA6, 0xDE, 0x7D, 0x88, 0xE9, 0x69, 0xCB, 0x45, 0x60, 0x33, 0xF8, 0x07, 0x3B, 0xEC, 0x51,
+				0x22, 0x05, 0x92, 0x0E, 0x3D, 0xEA, 0x77, 0x3D, 0x3E, 0x36, 0xE1, 0xF4, 0x6C, 0x2E, 0x8B, 0xDD,
+				0xC4, 0x23, 0xFB, 0x67, 0x5C, 0xA1, 0x71, 0x0A, 0x3D, 0x0A, 0x06, 0xE9, 0xC7, 0x57, 0x09, 0x19,
+				0x73, 0x51, 0x90, 0xBD, 0x6E, 0xD6, 0x5B, 0xD5, 0xEF, 0x92, 0xC0, 0x41, 0x6B, 0xFE, 0x40, 0x94,
+				0xEA, 0x96, 0xA2, 0x18, 0x01, 0x38, 0x38, 0xEF, 0x33, 0x71, 0x51, 0xA8, 0xBE, 0x72, 0x22, 0xDC,
+				0xF0, 0x71, 0x73, 0x99, 0x55, 0x3C, 0x4D, 0xDA, 0x16, 0xEB, 0xAB, 0xB2, 0xDD, 0x38, 0x6A, 0x07,
+				0xBD, 0xF3, 0x13, 0xD9, 0x70, 0xC1, 0x32, 0x4C, 0xAA, 0xB8, 0x85, 0x06, 0x76, 0x91, 0xE3, 0xEE,
+				0x5E, 0x5D, 0x8B, 0x91, 0x27, 0x99, 0xBD, 0x53, 0xC8, 0xE1, 0x83, 0x02, 0x37, 0xE9, 0xEC, 0x0A,
+				0x92, 0x54, 0xD8, 0x0B, 0x2B, 0xD3, 0x62, 0x2C,
+			}, 0 }}, NULL },
+			{ {{ EMV_TAG_9F46_ICC_PUBLIC_KEY_CERTIFICATE, 176, (uint8_t[]){
+				0x88, 0xA4, 0x24, 0x42, 0x41, 0xBB, 0xB6, 0xC0, 0x8D, 0x9B, 0x0C, 0x24, 0xE7, 0xDF, 0x41, 0x06,
+				0x45, 0x7A, 0x12, 0x7F, 0x16, 0x68, 0xD4, 0xD8, 0xE6, 0x1B, 0xC1, 0x15, 0xD1, 0x96, 0x5D, 0xF0,
+				0xE3, 0x6A, 0x82, 0x42, 0xE1, 0x5A, 0xAE, 0x69, 0x5C, 0xB4, 0x9D, 0x96, 0x0C, 0x4A, 0xAD, 0xC8,
+				0xCC, 0xAA, 0x38, 0x81, 0x2D, 0x85, 0x5A, 0xBE, 0x33, 0xE6, 0x0E, 0x78, 0xFA, 0x78, 0xB4, 0x51,
+				0xFD, 0x7B, 0x75, 0x38, 0x6A, 0xE4, 0x63, 0x0F, 0x33, 0xCE, 0xDD, 0x6C, 0x97, 0x0A, 0xFD, 0xA3,
+				0x96, 0xB9, 0x79, 0x69, 0xB4, 0xA6, 0x3A, 0x36, 0xCD, 0x40, 0x85, 0x3E, 0x05, 0x67, 0x60, 0x2D,
+				0xA4, 0x0B, 0xEA, 0x20, 0xDE, 0x24, 0x2E, 0xCF, 0xE3, 0x6F, 0x94, 0x8D, 0xB7, 0xF2, 0xA1, 0x43,
+				0x0A, 0xDF, 0xF7, 0x00, 0xDC, 0x75, 0xA1, 0x98, 0x39, 0x26, 0x49, 0x24, 0xB1, 0x94, 0x36, 0x92,
+				0xA0, 0x02, 0x1B, 0xF0, 0x7C, 0xBB, 0xB7, 0x7F, 0xA0, 0x13, 0xE3, 0x81, 0xF4, 0x73, 0x63, 0x09,
+				0xDD, 0x04, 0x10, 0xD2, 0xBF, 0x84, 0x75, 0x0E, 0x87, 0x35, 0xFE, 0x65, 0x71, 0xD9, 0xDC, 0x30,
+				0x2A, 0x28, 0x08, 0xD3, 0xD3, 0x2F, 0xC3, 0x9A, 0x2E, 0xDF, 0xD7, 0x78, 0x1A, 0xC9, 0x04, 0x92,
+			}, 0 }}, NULL },
+			{ {{ EMV_TAG_9F48_ICC_PUBLIC_KEY_REMAINDER, 42, (uint8_t[]){
+				0x4D, 0xD8, 0xA5, 0x0B, 0x21, 0xB9, 0xCB, 0xF6, 0x2B, 0xFA, 0xD4, 0xBB, 0x3F, 0x4C, 0xF6, 0xB5,
+				0x23, 0x9F, 0x3F, 0xD2, 0x3F, 0x8B, 0x93, 0xE9, 0x6C, 0x84, 0xC9, 0xCE, 0x67, 0xDF, 0xD7, 0x03,
+				0x59, 0x15, 0x38, 0x55, 0xA8, 0xF7, 0x35, 0xCA, 0xFB, 0xE5,
+			}, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 176, (uint8_t[]){
+				0x95, 0x9B, 0xA4, 0x1B, 0x10, 0x57, 0x14, 0xE0, 0x4D, 0x6D, 0xDC, 0x54, 0xCD, 0x13, 0x09, 0xFB,
+				0x3D, 0xA9, 0x4F, 0x39, 0x7F, 0xFC, 0x6D, 0x39, 0x40, 0xEE, 0x02, 0x69, 0x57, 0x42, 0x3A, 0xD2,
+				0x64, 0x49, 0x23, 0x1E, 0x46, 0xBF, 0x98, 0x4B, 0x25, 0x4E, 0xC4, 0xC4, 0x5D, 0x9F, 0xC4, 0x42,
+				0xFE, 0x42, 0x98, 0x18, 0xA5, 0xE3, 0xF9, 0x12, 0xEF, 0x79, 0x95, 0x61, 0x33, 0x97, 0xAA, 0x87,
+				0x97, 0x63, 0x21, 0x9C, 0xD0, 0xE1, 0x1D, 0xAA, 0x33, 0x96, 0x59, 0xFB, 0x38, 0xE0, 0x27, 0x21,
+				0xA1, 0x0B, 0x57, 0x9C, 0xEB, 0xA5, 0x71, 0x9F, 0x88, 0x25, 0xAD, 0x97, 0x58, 0x5B, 0xB5, 0x1D,
+				0xEE, 0x9E, 0x9D, 0x9F, 0x03, 0x73, 0x90, 0x2A, 0xAA, 0x75, 0xEC, 0xE0, 0x0D, 0x8F, 0x48, 0x5B,
+				0xB4, 0xBE, 0x4B, 0xF3, 0x3C, 0x06, 0x81, 0x3F, 0x3F, 0x02, 0xF8, 0x93, 0x3E, 0x5B, 0xC0, 0x04,
+				0xF8, 0xBE, 0x21, 0xBF, 0x2C, 0xE5, 0xAC, 0x31, 0xFB, 0x5D, 0xE5, 0x01, 0xA7, 0xC1, 0x5C, 0xE6,
+				0x74, 0x93, 0x48, 0x7D, 0xA4, 0x9A, 0x69, 0x04, 0x06, 0x5B, 0x64, 0x95, 0xCC, 0x5E, 0xF5, 0xAC,
+				0xF6, 0x64, 0x14, 0x8C, 0xEE, 0x88, 0x12, 0xE1, 0x4A, 0x82, 0x65, 0x3F, 0x96, 0xE5, 0x60, 0x7C,
+			}, 0 }}, NULL },
+			{ {{ EMV_TAG_5A_APPLICATION_PAN, 8, (uint8_t[]){ 0x47, 0x61, 0x73, 0x90, 0x01, 0x01, 0x00, 0x10 }, 0 }}, NULL },
+			{ {{ EMV_TAG_5F34_APPLICATION_PAN_SEQUENCE_NUMBER, 1, (uint8_t[]){ 0x01 }, 0 }}, NULL },
+			{ {{ EMV_TAG_5F24_APPLICATION_EXPIRATION_DATE, 3, (uint8_t[]){ 0x27, 0x12, 0x31 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x55, 0x80, 0xC1, 0x8A, 0x10, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+		.oda_record = (uint8_t[]){ 0x5A, 0x08, 0x47, 0x61, 0x73, 0x90, 0x01, 0x01, 0x00, 0x10, 0x5F, 0x34, 0x01, 0x01 },
+		.oda_record_len = 14,
+
+		.expected_result = 0,
+	},
+
+	{
+		.name = "No AIP",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_FDDA_FAILED,
+	},
+
+	{
+		.name = "AIP indicates that DDA is not supported",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ 0x00, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_FDDA_FAILED,
+	},
+
+	{
+		.name = "No Card Authentication Related Data",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_ICC_DATA_MISSING,
+	},
+
+	{
+		.name = "No Signed Dynamic Application Data",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_ICC_DATA_MISSING,
+	},
+
+	{
+		.name = "Card Authentication Related Data too short",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 4, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_FDDA_FAILED,
+	},
+
+	{
+		.name = "Unsupported fDDA version",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x02, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_FDDA_FAILED,
+	},
+
+	{
+		.name = "No ODA records",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_8F_CERTIFICATION_AUTHORITY_PUBLIC_KEY_INDEX, 1, (uint8_t[]){ 0x94 }, 0 }}, NULL },
+			{ {{ EMV_TAG_90_ISSUER_PUBLIC_KEY_CERTIFICATE, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F32_ISSUER_PUBLIC_KEY_EXPONENT, 1, (uint8_t[]){ 0x03 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F46_ICC_PUBLIC_KEY_CERTIFICATE, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F47_ICC_PUBLIC_KEY_EXPONENT, 1, (uint8_t[]){ 0x03 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4A_SDA_TAG_LIST, 1, (uint8_t[]){ 0x82 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+
+		.expected_result = EMV_ODA_ICC_DATA_MISSING,
+	},
+
+	{
+		.name = "No certificates",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_94_APPLICATION_FILE_LOCATOR, 4, (uint8_t[]){ 0x08, 0x01, 0x01, 0x01 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+		.oda_record = (uint8_t[]){ 0x5F, 0x34, 0x01, 0x01 },
+		.oda_record_len = 4,
+
+		.expected_result = EMV_ODA_ICC_DATA_MISSING,
+	},
+
+	{
+		.name = "CAPK not found",
+
+		.icc_data = (struct emv_tlv_t[]){
+			{ {{ EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE, 2, (uint8_t[]){ EMV_AIP_DDA_SUPPORTED, 0x80 }, 0 }}, NULL },
+			{ {{ EMV_TAG_94_APPLICATION_FILE_LOCATOR, 4, (uint8_t[]){ 0x08, 0x01, 0x01, 0x01 }, 0 }}, NULL },
+			{ {{ EMV_TAG_8F_CERTIFICATION_AUTHORITY_PUBLIC_KEY_INDEX, 1, (uint8_t[]){ 0xFF }, 0 }}, NULL },
+			{ {{ EMV_TAG_90_ISSUER_PUBLIC_KEY_CERTIFICATE, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F32_ISSUER_PUBLIC_KEY_EXPONENT, 1, (uint8_t[]){ 0x03 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F46_ICC_PUBLIC_KEY_CERTIFICATE, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F47_ICC_PUBLIC_KEY_EXPONENT, 1, (uint8_t[]){ 0x03 }, 0 }}, NULL },
+			{ {{ EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA, 4, (uint8_t[]){ 0x01, 0x02, 0x03, 0x04 }, 0 }}, NULL },
+			{ {{ EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA, 7, (uint8_t[]){ 0x01, 0x11, 0x22, 0x33, 0x44, 0x00, 0x00 }, 0 }}, NULL },
+			{ {{ 0 }} },
+		},
+		.oda_record = (uint8_t[]){ 0x5F, 0x34, 0x01, 0x01 },
+		.oda_record_len = 4,
+
+		.expected_result = EMV_ODA_FDDA_FAILED,
+	},
+};
+
+static int append_tlv_list(
+	const struct emv_tlv_t* tlv_array,
+	struct emv_tlv_list_t* list
+)
+{
+	int r;
+
+	while (tlv_array && tlv_array->tag) {
+		r = emv_tlv_list_push(list, tlv_array->tag, tlv_array->length, tlv_array->value, 0);
+		if (r) {
+			return r;
+		}
+
+		++tlv_array;
+	}
+
+	return 0;
+}
+
+int main(void)
+{
+	int r;
+	struct emv_ctx_t emv;
+
+	r = emv_debug_init(
+		EMV_DEBUG_SOURCE_ALL,
+		EMV_DEBUG_LEVEL_CARD,
+		&print_emv_debug
+	);
+	if (r) {
+		printf("Failed to initialise EMV debugging\n");
+		return 1;
+	}
+
+	// Ensure that the exit path is safe if emv_ctx_init() fails
+	memset(&emv, 0, sizeof(emv));
+
+	r = emv_capk_load_static();
+	if (r) {
+		fprintf(stderr, "emv_capk_load_static() failed; r=%d\n", r);
+		r = 1;
+		goto exit;
+	}
+
+	for (size_t i = 0; i < sizeof(test) / sizeof(test[0]); ++i) {
+		printf("Test %zu (%s)...\n", i + 1, test[i].name);
+
+		// Prepare EMV context for current test
+		r = emv_ctx_init(&emv, NULL);
+		if (r) {
+			fprintf(stderr, "emv_ctx_init() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		r = emv_tlv_list_push(&emv.terminal, EMV_TAG_9F06_AID, sizeof(test_aid), test_aid, 0);
+		if (r) {
+			fprintf(stderr, "emv_tlv_list_push() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		r = emv_tlv_list_push(&emv.terminal, EMV_TAG_9F37_UNPREDICTABLE_NUMBER, sizeof(test_un), test_un, 0);
+		if (r) {
+			fprintf(stderr, "emv_tlv_list_push() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		r = emv_tlv_list_push(&emv.params, EMV_TAG_9F02_AMOUNT_AUTHORISED_NUMERIC, sizeof(test_amount), test_amount, 0);
+		if (r) {
+			fprintf(stderr, "emv_tlv_list_push() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		r = emv_tlv_list_push(&emv.params, EMV_TAG_5F2A_TRANSACTION_CURRENCY_CODE, sizeof(test_txn_currency_code), test_txn_currency_code, 0);
+		if (r) {
+			fprintf(stderr, "emv_tlv_list_push() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		r = emv_tlv_list_push(&emv.params, EMV_TAG_9A_TRANSACTION_DATE, sizeof(test_txn_date), test_txn_date, 0);
+		if (r) {
+			fprintf(stderr, "emv_tlv_list_push() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		r = append_tlv_list(test[i].icc_data, &emv.icc);
+		if (r) {
+			fprintf(stderr, "append_tlv_list() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		print_emv_tlv_list(&emv.icc);
+		emv.aid = emv_tlv_list_find_const(&emv.terminal, EMV_TAG_9F06_AID);
+		emv.aip = emv_tlv_list_find_const(&emv.icc, EMV_TAG_82_APPLICATION_INTERCHANGE_PROFILE);
+		emv.afl = emv_tlv_list_find_const(&emv.icc, EMV_TAG_94_APPLICATION_FILE_LOCATOR);
+		if (test[i].oda_record) {
+			r = emv_oda_prepare_records(&emv.oda, emv.afl->value, emv.afl->length);
+			if (r) {
+				fprintf(stderr, "emv_oda_prepare_records() failed; r=%d\n", r);
+				r = 1;
+				goto exit;
+			}
+			r = emv_oda_append_record(&emv.oda, test[i].oda_record, test[i].oda_record_len);
+			if (r) {
+				fprintf(stderr, "emv_oda_append_record() failed; r=%d\n", r);
+				r = 1;
+				goto exit;
+			}
+		}
+
+		// Test fDDA...
+		r = emv_oda_apply_fdda(&emv);
+		if (r != test[i].expected_result) {
+			fprintf(stderr, "Unexpected emv_oda_apply_fdda() result; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+		if (emv.oda.method != EMV_ODA_METHOD_FDDA) {
+			fprintf(stderr, "Unexpected ODA method %d\n", emv.oda.method);
+			r = 1;
+			goto exit;
+		}
+		if (test[i].expected_result == 0 &&
+			!emv_tlv_list_find_const(&emv.icc, EMV_TAG_9F4C_ICC_DYNAMIC_NUMBER)
+		) {
+			fprintf(stderr, "ICC Dynamic Number (9F4C) not found\n");
+			print_emv_tlv_list(&emv.icc);
+			r = 1;
+			goto exit;
+		}
+
+		r = emv_ctx_clear(&emv);
+		if (r) {
+			fprintf(stderr, "emv_ctx_clear() failed; r=%d\n", r);
+			r = 1;
+			goto exit;
+		}
+
+		printf("Passed!\n\n");
+	}
+
+	// Success
+	printf("Success!\n");
+	r = 0;
+	goto exit;
+
+exit:
+	emv_ctx_clear(&emv);
+
+	return r;
+}

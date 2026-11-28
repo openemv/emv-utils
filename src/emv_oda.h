@@ -59,6 +59,7 @@ enum emv_oda_result_t {
 	EMV_ODA_SAD_AUTH_FAILED, ///< Authentication of static application data (for either DDA or CDA) failed
 	EMV_ODA_DDA_FAILED, ///< Dynamic Data Authentication (DDA) failed
 	EMV_ODA_CDA_FAILED, ///< Combined DDA/Application Cryptogram Generation (CDA) failed
+	EMV_ODA_FDDA_FAILED, ///< Fast Dynamic Data Authentication (fDDA) failed
 };
 
 /**
@@ -289,6 +290,53 @@ int emv_oda_apply_dda(struct emv_ctx_t* ctx);
  *         continue the card session. See @ref emv_oda_result_t
  */
 int emv_oda_apply_cda(struct emv_ctx_t* ctx);
+
+/**
+ * Apply Fast Dynamic Data Authentication (fDDA) for kernel C-3.
+ * @remark See EMV Contactless Book C-3 v2.12, Annex C
+ * @remark See EMV 4.4 Book 2, 6.5.2
+ *
+ * @note Unlike @ref emv_oda_apply_dda(), this function:
+ * - Does not update @ref EMV_TAG_95_TERMINAL_VERIFICATION_RESULTS
+ * - Does not update @ref EMV_TAG_9B_TRANSACTION_STATUS_INFORMATION
+ * - Does not perform INTERNAL AUTHENTICATE
+ * - Assumes that GET PROCESSING OPTIONS or READ RECORD has already provided
+ *   @ref EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA
+ *
+ * This function requires:
+ * - @ref emv_ctx_t.params must contain these fields:
+ *   - @ref EMV_TAG_9A_TRANSACTION_DATE
+ *   - @ref EMV_TAG_9F02_AMOUNT_AUTHORISED_NUMERIC
+ *   - @ref EMV_TAG_5F2A_TRANSACTION_CURRENCY_CODE
+ * - @ref emv_ctx_t.icc must contain these fields:
+ *   - @ref EMV_TAG_8F_CERTIFICATION_AUTHORITY_PUBLIC_KEY_INDEX
+ *   - @ref EMV_TAG_90_ISSUER_PUBLIC_KEY_CERTIFICATE
+ *   - @ref EMV_TAG_92_ISSUER_PUBLIC_KEY_REMAINDER (may be absent if empty)
+ *   - @ref EMV_TAG_9F32_ISSUER_PUBLIC_KEY_EXPONENT
+ *   - @ref EMV_TAG_9F46_ICC_PUBLIC_KEY_CERTIFICATE
+ *   - @ref EMV_TAG_9F47_ICC_PUBLIC_KEY_EXPONENT
+ *   - @ref EMV_TAG_9F48_ICC_PUBLIC_KEY_REMAINDER (may be absent if empty)
+ *   - @ref EMV_TAG_9F4B_SIGNED_DYNAMIC_APPLICATION_DATA
+ *   - @ref EMV_C3_TAG_9F69_CARD_AUTHENTICATION_RELATED_DATA
+ * - @ref emv_ctx_t.terminal must contain these fields:
+ *   - @ref EMV_TAG_9F06_AID
+ *   - @ref EMV_TAG_9F37_UNPREDICTABLE_NUMBER
+ * - @ref emv_ctx_t.oda must contain the records for offline data
+ *   authentication
+ *
+ * Upon success, this function will update @ref emv_ctx_t.terminal to append
+ * @ref EMV_TAG_9F22_CERTIFICATION_AUTHORITY_PUBLIC_KEY_INDEX and update
+ * @ref emv_ctx_t.icc to append @ref EMV_TAG_9F4C_ICC_DYNAMIC_NUMBER.
+ *
+ * @param ctx EMV processing context
+ *
+ * @return Zero for success.
+ * @return Less than zero for error. See @ref emv_oda_error_t
+ * @return Greater than zero indicates that fast dynamic data authentication
+ *         is either not possible or has failed, but that the terminal may
+ *         continue the card session. See @ref emv_oda_result_t
+ */
+int emv_oda_apply_fdda(struct emv_ctx_t* ctx);
 
 /**
  * Process output of GENERATE APPLICATION CRYPTOGRAM and finalise

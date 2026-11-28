@@ -38,6 +38,7 @@ enum emv_oda_method_t {
 	EMV_ODA_METHOD_DDA, ///< Dynamic Data Authentication (DDA)
 	EMV_ODA_METHOD_CDA, ///< Combined DDA/Application Cryptogram Generation (CDA)
 	EMV_ODA_METHOD_XDA, ///< Extended Data Authentication (XDA)
+	EMV_ODA_METHOD_FDDA, ///< Fast Dynamic Data Authentication (fDDA)
 };
 
 /**
