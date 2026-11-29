@@ -1,5 +1,5 @@
 ##############################################################################
-# Copyright 2021-2025 Leon Lynch
+# Copyright 2021-2026 Leon Lynch
 #
 # This file is licensed under the terms of the LGPL v2.1 license.
 # See LICENSE file.
@@ -89,6 +89,10 @@ if (BUILD_TESTING)
 	add_executable(emv_terminal_risk_management_test emv_terminal_risk_management_test.c)
 	target_link_libraries(emv_terminal_risk_management_test PRIVATE emv_cardreader_emul print_helpers emv)
 	add_test(emv_terminal_risk_management_test emv_terminal_risk_management_test)
+
+	add_executable(iso8825_oid_decode_test iso8825_oid_decode_test.c)
+	target_link_libraries(iso8825_oid_decode_test PRIVATE iso8825)
+	add_test(iso8825_oid_decode_test iso8825_oid_decode_test)
 
 	add_executable(iso8825_oid_encode_test iso8825_oid_encode_test.c)
 	target_link_libraries(iso8825_oid_encode_test PRIVATE iso8825 print_helpers)

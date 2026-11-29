@@ -289,7 +289,7 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 	}
 
 	// See ISO 8825-1:2021, 8.19
-	while (len && oid->length < sizeof(oid->value)) {
+	while (len && oid->length < sizeof(oid->value) / sizeof(oid->value[0])) {
 		uint32_t subid = 0;
 
 		// Decode multibyte subidentifier
@@ -426,7 +426,7 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 	}
 
 	// See ISO 8825-1:2021, 8.20
-	while (len && rel_oid->length < sizeof(rel_oid->value)) {
+	while (len && rel_oid->length < sizeof(rel_oid->value) / sizeof(rel_oid->value[0])) {
 		uint32_t subid = 0;
 
 		// Decode multibyte subidentifier

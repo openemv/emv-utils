@@ -1,0 +1,85 @@
+/**
+ * @file iso8825_oid_decode_test.c
+ * @brief Unit tests for ISO 8825-1 BER OID and RELATIVE-OID decoding
+ *
+ * Copyright 2026 Leon Lynch
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this program. If not, see
+ * <https://www.gnu.org/licenses/>.
+ */
+
+#include "iso8825_ber.h"
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(void)
+{
+	int r;
+	struct iso8825_oid_t oid;
+	struct iso8825_rel_oid_t rel_oid;
+
+	printf("\nTesting decoding of OID with maximum number of components...\n");
+	const uint8_t encoded_oid_max[] = { 0x2A, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A };
+	r = iso8825_ber_oid_decode(encoded_oid_max, sizeof(encoded_oid_max), &oid);
+	if (r) {
+		fprintf(stderr, "iso8825_ber_oid_decode() failed; r=%d\n", r);
+		return 1;
+	}
+	const uint32_t oid_max[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+	if (oid.length != sizeof(oid_max) / sizeof(oid_max[0]) ||
+		memcmp(oid.value, oid_max, sizeof(oid_max)) != 0
+	) {
+		fprintf(stderr, "Decoded OID is incorrect\n");
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting decoding of OID with too many components...\n");
+	const uint8_t encoded_oid_too_long[] = { 0x2A, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B };
+	r = iso8825_ber_oid_decode(encoded_oid_too_long, sizeof(encoded_oid_too_long), &oid);
+	if (r != -3) {
+		fprintf(stderr, "Unexpected iso8825_ber_oid_decode() return value; r=%d\n", r);
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting decoding of RELATIVE-OID with maximum number of components...\n");
+	const uint8_t encoded_rel_oid_max[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A };
+	r = iso8825_ber_rel_oid_decode(encoded_rel_oid_max, sizeof(encoded_rel_oid_max), &rel_oid);
+	if (r) {
+		fprintf(stderr, "iso8825_ber_rel_oid_decode() failed; r=%d\n", r);
+		return 1;
+	}
+	const uint32_t rel_oid_max[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+	if (rel_oid.length != sizeof(rel_oid_max) / sizeof(rel_oid_max[0]) ||
+		memcmp(rel_oid.value, rel_oid_max, sizeof(rel_oid_max)) != 0
+	) {
+		fprintf(stderr, "Decoded RELATIVE-OID is incorrect\n");
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting decoding of RELATIVE-OID with too many components...\n");
+	const uint8_t encoded_rel_oid_too_long[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B };
+	r = iso8825_ber_rel_oid_decode(encoded_rel_oid_too_long, sizeof(encoded_rel_oid_too_long), &rel_oid);
+	if (r != -3) {
+		fprintf(stderr, "Unexpected iso8825_ber_rel_oid_decode() return value; r=%d\n", r);
+		return 1;
+	}
+	printf("Success\n");
+
+	return 0;
+}
