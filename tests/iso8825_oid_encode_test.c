@@ -2,7 +2,7 @@
  * @file iso8825_oid_encode_test.c
  * @brief Unit tests for ISO 8825-1 BER OID encoding
  *
- * Copyright 2025 Leon Lynch
+ * Copyright 2025-2026 Leon Lynch
  *
  * This program is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -111,9 +111,58 @@ int main(void)
 	}
 	printf("Success\n");
 
+	printf("\nTesting encoding of OID 2.999.3 containing a multibyte first subidentifier...\n");
+	oid = (struct iso8825_oid_t){ 3, { 2, 999, 3 } };
+	buf_len = sizeof(buf);
+	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
+	if (r) {
+		fprintf(stderr, "iso8825_ber_oid_encode() failed; r=%d\n", r);
+		return 1;
+	}
+	const uint8_t encoded_joint_999_3[] = { 0x88, 0x37, 0x03 };
+	if (buf_len != sizeof(encoded_joint_999_3) ||
+		memcmp(buf, encoded_joint_999_3, buf_len) != 0
+	) {
+		fprintf(stderr, "Encoded of OID 2.999.3 is incorrect\n");
+		print_buf("encoded", buf, buf_len);
+		print_buf("expected", encoded_joint_999_3, sizeof(encoded_joint_999_3));
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting encoding of OID with too many components...\n");
+	oid = (struct iso8825_oid_t){ 11, { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 } };
+	buf_len = sizeof(buf);
+	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
+	if (r != -2) {
+		fprintf(stderr, "Unexpected iso8825_ber_oid_encode() return value; r=%d\n", r);
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting encoding of OID with invalid first component...\n");
+	oid = (struct iso8825_oid_t){ 2, { 3, 1 } };
+	buf_len = sizeof(buf);
+	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
+	if (r != -4) {
+		fprintf(stderr, "Unexpected iso8825_ber_oid_encode() return value; r=%d\n", r);
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting encoding of OID with invalid second component...\n");
+	oid = (struct iso8825_oid_t){ 2, { 1, 40 } };
+	buf_len = sizeof(buf);
+	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
+	if (r != -4) {
+		fprintf(stderr, "Unexpected iso8825_ber_oid_encode() return value; r=%d\n", r);
+		return 1;
+	}
+	printf("Success\n");
+
 	printf("\nTesting encoding of OID prime256v1 with an output buffer that is too small...\n");
 	oid = ASN1_OID(prime256v1);
-	buf_len = 6; // One byte less than the number of subidentifiers in 1.2.840.10045.3.1.7
+	buf_len = 5; // One byte less than the number of subidentifiers in 1.2.840.10045.3.1.7
 	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
 	if (r != -3) {
 		fprintf(stderr, "Unexpected iso8825_ber_oid_encode() return value; r=%d\n", r);
@@ -125,7 +174,7 @@ int main(void)
 	oid = ASN1_OID(prime256v1);
 	buf_len = 7; // One byte less than what is needed to encode 1.2.840.10045.3.1.7
 	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
-	if (r != -4) {
+	if (r != -5) {
 		fprintf(stderr, "Unexpected iso8825_ber_oid_encode() return value; r=%d\n", r);
 		return 1;
 	}
@@ -146,6 +195,24 @@ int main(void)
 		fprintf(stderr, "Encoded of OID prime256v1 is incorrect\n");
 		print_buf("encoded", buf, buf_len);
 		print_buf("expected", encoded_prime256v1, sizeof(encoded_prime256v1));
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting encoding of OID commonName with an output buffer that is exactly the right size...\n");
+	oid = ASN1_OID(commonName);
+	buf_len = 3; // Exact number of bytes needed to encode 2.5.4.3
+	r = iso8825_ber_oid_encode(&oid, buf, &buf_len);
+	if (r) {
+		fprintf(stderr, "iso8825_ber_oid_encode() failed; r=%d\n", r);
+		return 1;
+	}
+	if (buf_len != sizeof(encoded_commonName) ||
+		memcmp(buf, encoded_commonName, buf_len) != 0
+	) {
+		fprintf(stderr, "Encoded of OID commonName is incorrect\n");
+		print_buf("encoded", buf, buf_len);
+		print_buf("expected", encoded_commonName, sizeof(encoded_commonName));
 		return 1;
 	}
 	printf("Success\n");

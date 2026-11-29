@@ -365,26 +365,45 @@ int iso8825_ber_oid_encode(const struct iso8825_oid_t* oid, void* ptr, size_t* l
 	remaining_len = *len;
 	*len = 0;
 
-	if (oid->length < 2) {
+	if (oid->length < 2 ||
+		oid->length > sizeof(oid->value) / sizeof(oid->value[0])
+	) {
 		return -2;
 	}
 
-	if (remaining_len < oid->length) {
+	// Each subidentifier requires at least one octet and the first
+	// subidentifier is derived from the first two object identifier
+	// components
+	if (remaining_len < oid->length - 1) {
 		// OID too long for output buffer
 		return -3;
 	}
 
-	// First subidentifier is derived from the first two object identifier
-	// components
+	// Validate first two object identifier components
 	// See ISO 8825-1:2021, 8.19.4
-	buf[0] = oid->value[0] * 40 + oid->value[1];
-	++*len;
-	--remaining_len;
+	if (oid->value[0] > ASN1_OID_JOINT ||
+		(oid->value[0] < ASN1_OID_JOINT && oid->value[1] >= 40) ||
+		oid->value[1] > UINT32_MAX - (40 * 2)
+	) {
+		return -4;
+	}
 
-	// Encode remaining subidentifiers
-	// See ISO 8825-1:2021, 8.19.5
-	for (unsigned int i = 2; i < oid->length; ++i) {
-		uint32_t subid = oid->value[i];
+	// Encode object identifier components
+	// See ISO 8825-1:2021, 8.19
+	for (unsigned int i = 1; i < oid->length; ++i) {
+		uint32_t subid;
+
+		// Pack object identifier components as subidentifiers
+		if (i == 1) {
+			// First subidentifier is derived from the first two object
+			// identifier components
+			// See ISO 8825-1:2021, 8.19.4
+			subid = oid->value[0] * 40 + oid->value[1];
+		} else {
+			// Remaining subidentifiers
+			// See ISO 8825-1:2021, 8.19.5
+			subid = oid->value[i];
+		}
 
 		// Find encoded octet length of subidentifier (assume 32-bit)
 		unsigned int subid_octets = 5;
@@ -401,7 +420,7 @@ int iso8825_ber_oid_encode(const struct iso8825_oid_t* oid, void* ptr, size_t* l
 
 		if (subid_octets > remaining_len) {
 			// Not enough space in output buffer
-			return -4;
+			return -5;
 		}
 
 		// Encode multibyte subidentifier
