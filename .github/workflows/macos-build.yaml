@@ -52,6 +52,7 @@ jobs:
       run: |
         brew install qt@5
         echo "QT_DIR=$(brew --prefix qt@5)/lib/cmake/Qt5" >> $GITHUB_ENV
+        echo "Qt5_DIR=$(brew --prefix qt@5)/lib/cmake/Qt5" >> $GITHUB_ENV
 
     - name: Install Qt6 using brew
       # Homebrew doesn't support universal binaries so only install Qt for arch-specific builds
