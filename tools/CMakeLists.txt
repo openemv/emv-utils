@@ -534,15 +534,16 @@ if(TARGET emv-decode AND BUILD_TESTING)
 	)
 
 	add_test(NAME emv_decode_9F6E_test3
-		COMMAND emv-decode --tlv 9F6E04238C0000
+		COMMAND emv-decode --tlv 9F6E09025080030002800100
 			--mcc-json ${MCC_JSON_BUILD_PATH}
 	)
 	string(CONCAT emv_decode_9F6E_test3_regex
-		"^9F6E \\| Form Factor Indicator \\(FFI\\) : \\[4\\] 23 8C 00 00[\r\n]"
-		"  - Consumer Payment Device Form Factor: Consumer mobile phone[\r\n]"
-		"  - Consumer Payment Device Features: Passcode Capable[\r\n]"
-		"  - Consumer Payment Device Features: Two-way Messaging[\r\n]"
-		"  - Consumer Payment Device Features: Cloud Based Payment Credentials[\r\n]"
+		"^9F6E \\| Third Party Data : \\[9\\] 02 50 80 03 00 02 80 01 00[\r\n]"
+		"  - Country: France[\r\n]"
+		"  - Unique Identifier: Mastercard Product Extension[\r\n]"
+		"  - Product Identifier: Transit[\r\n]"
+		"  - Transit: Deferred Authorization Not Supported[\r\n]"
+		"  - Concession Code: 01 - Senior Citizen, potentially eligible for senior citizen discounts[\r\n]"
 	)
 	set_tests_properties(emv_decode_9F6E_test3
 		PROPERTIES
@@ -550,10 +551,26 @@ if(TARGET emv-decode AND BUILD_TESTING)
 	)
 
 	add_test(NAME emv_decode_9F6E_test4
-		COMMAND emv-decode --tlv 9F6E049CD04003
+		COMMAND emv-decode --tlv 9F6E04238C0000
 			--mcc-json ${MCC_JSON_BUILD_PATH}
 	)
 	string(CONCAT emv_decode_9F6E_test4_regex
+		"^9F6E \\| Form Factor Indicator \\(FFI\\) : \\[4\\] 23 8C 00 00[\r\n]"
+		"  - Consumer Payment Device Form Factor: Consumer mobile phone[\r\n]"
+		"  - Consumer Payment Device Features: Passcode Capable[\r\n]"
+		"  - Consumer Payment Device Features: Two-way Messaging[\r\n]"
+		"  - Consumer Payment Device Features: Cloud Based Payment Credentials[\r\n]"
+	)
+	set_tests_properties(emv_decode_9F6E_test4
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_9F6E_test4_regex}
+	)
+
+	add_test(NAME emv_decode_9F6E_test5
+		COMMAND emv-decode --tlv 9F6E049CD04003
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_9F6E_test5_regex
 		"^9F6E \\| Enhanced Contactless Reader Capabilities : \\[4\\] 9C D0 40 03[\r\n]"
 		"  - Contact mode supported[\r\n]"
 		"  - Contactless EMV partial online mode supported[\r\n]"
@@ -565,9 +582,9 @@ if(TARGET emv-decode AND BUILD_TESTING)
 		"  - CVM Required[\r\n]"
 		"  - C-4 kernel version 2.7 or later[\r\n]"
 	)
-	set_tests_properties(emv_decode_9F6E_test4
+	set_tests_properties(emv_decode_9F6E_test5
 		PROPERTIES
-			PASS_REGULAR_EXPRESSION ${emv_decode_9F6E_test4_regex}
+			PASS_REGULAR_EXPRESSION ${emv_decode_9F6E_test5_regex}
 	)
 
 	add_test(NAME emv_decode_IAD_test1

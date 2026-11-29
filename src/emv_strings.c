@@ -6899,7 +6899,6 @@ int emv_mastercard_third_party_data_get_string_list(
 	char country_str[128];
 	uint16_t unique_id;
 	bool is_product_extension = false;
-	size_t tpd_len_min;
 	size_t remaining_len;
 
 	if (!tpd || !tpd_len) {
@@ -6954,8 +6953,18 @@ int emv_mastercard_third_party_data_get_string_list(
 		char device_type[3];
 		const char* device_type_str;
 
-		memcpy(device_type, tpd_ptr, 2);
-		device_type[2] = 0; // NULL terminate
+		// Verify Device Type length
+		if (tpd_len < 6) {
+			emv_str_list_add(&itr, "Invalid Device Type length");
+			return 1;
+		}
+
+		// Extract Device Type
+		r = emv_format_an_get_string(tpd_ptr, 2, device_type, sizeof(device_type));
+		if (r) {
+			emv_str_list_add(&itr, "Invalid Device Type");
+			return 1;
+		}
 
 		// Lookup Device Type string
 		device_type_str = emv_mastercard_device_type_get_string(device_type);
@@ -6966,17 +6975,12 @@ int emv_mastercard_third_party_data_get_string_list(
 		}
 
 		// If Device Type is present, minimum field length is 7
-		tpd_len_min = 7;
+		if (tpd_len < 7) {
+			emv_str_list_add(&itr, "Invalid Proprietary Data length");
+			return 1;
+		}
 
 		tpd_ptr += 2;
-	} else {
-		// If Device Type is absent, minimum field length is 5
-		tpd_len_min = 5;
-	}
-
-	if (tpd_len < tpd_len_min) {
-		// Invalid Mastercard Third Party Data (field 9F6E) length
-		return 1;
 	}
 	remaining_len = tpd_len - (tpd_ptr - tpd);
 
