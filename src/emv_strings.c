@@ -7104,7 +7104,6 @@ int emv_visa_card_auth_data_get_string_list(
 {
 	int r;
 	struct str_itr_t itr;
-	char ctq_str[2048];
 
 	if (!card_auth_data || !card_auth_data_len) {
 		return -1;
@@ -7137,6 +7136,9 @@ int emv_visa_card_auth_data_get_string_list(
 	// See EMV Contactless Book C-3 v2.11, Annex A.2
 	// See Visa Contactless Payment Specification (VCPS) Supplemental Requirements, version 2.2, January 2016, Annex D
 	if (card_auth_data_len >= 7) {
+		char ctq_str[2048];
+
+		ctq_str[0] = 0;
 		r = emv_ctq_get_string_list(
 			&card_auth_data[5],
 			2,
@@ -7148,7 +7150,8 @@ int emv_visa_card_auth_data_get_string_list(
 		}
 
 		// Append CTQ strings to output
-		if (ctq_str[0]) {
+		if (ctq_str[0] && strlen(ctq_str) > 1) {
+			ctq_str[strlen(ctq_str) - 1] = 0; // Remove trailing newline
 			emv_str_list_add(&itr, "%s", ctq_str);
 		}
 	}

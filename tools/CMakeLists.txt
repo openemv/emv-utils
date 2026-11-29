@@ -1273,6 +1273,21 @@ if(TARGET emv-decode AND BUILD_TESTING)
 			PASS_REGULAR_EXPRESSION ${emv_decode_9F69_test2_regex}
 	)
 
+	# Test decoding of 9F69 for kernel C-3
+	add_test(NAME emv_decode_9F69_test3
+		COMMAND emv-decode --tlv 9F690701ABCDEF120000
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_9F69_test3_regex
+		"^9F69 \\| Card Authentication Related Data : \\[7\\] 01 AB CD EF 12 00 00[\r\n]"
+		"  - fDDA Version Number: 1[\r\n]"
+		"  - Card Unpredictable Number: ABCDEF12[\r\n]$"
+	)
+	set_tests_properties(emv_decode_9F69_test3
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_9F69_test3_regex}
+	)
+
 	if(WIN32)
 		# Ensure that tests can find required DLLs (if any)
 		# Assume that the PATH already contains the compiler runtime DLLs
