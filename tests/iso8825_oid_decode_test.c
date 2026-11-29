@@ -30,6 +30,7 @@ int main(void)
 	int r;
 	struct iso8825_oid_t oid;
 	struct iso8825_rel_oid_t rel_oid;
+	struct iso8825_tlv_t tlv;
 
 	printf("\nTesting decoding of OID with maximum number of components...\n");
 	const uint8_t encoded_oid_max[] = { 0x2A, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A };
@@ -172,6 +173,16 @@ int main(void)
 	r = iso8825_ber_rel_oid_decode(encoded_rel_oid_subid_incomplete, sizeof(encoded_rel_oid_subid_incomplete), &rel_oid);
 	if (r != -4) {
 		fprintf(stderr, "Unexpected iso8825_ber_rel_oid_decode() return value; r=%d\n", r);
+		return 1;
+	}
+	printf("Success\n");
+
+	printf("\nTesting decoding of ASN.1 object with incomplete second subfield...\n");
+	const uint8_t asn1_object_incomplete[] = { 0x06, 0x03, 0x2A, 0x03, 0x04, 0x1F };
+	tlv = (struct iso8825_tlv_t){ ISO8825_BER_CONSTRUCTED | ASN1_SEQUENCE, sizeof(asn1_object_incomplete), asn1_object_incomplete, 0 };
+	r = iso8825_ber_asn1_object_decode(&tlv, &oid);
+	if (r != -4) {
+		fprintf(stderr, "Unexpected iso8825_ber_asn1_object_decode() return value; r=%d\n", r);
 		return 1;
 	}
 	printf("Success\n");

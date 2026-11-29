@@ -534,12 +534,12 @@ int iso8825_ber_asn1_object_decode(
 	offset = r;
 
 	// Decode second subfield
-	r = iso8825_ber_decode(tlv->value + r, tlv->length, &other_tlv);
+	r = iso8825_ber_decode(tlv->value + offset, tlv->length - offset, &other_tlv);
 	if (r < 0) {
 		// BER decoding error
 		return -4;
 	}
-	if (r > tlv->length) {
+	if (r > tlv->length - offset) {
 		// Unknown BER decoding anomaly
 		return -5;
 	}
