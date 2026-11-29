@@ -156,6 +156,33 @@ int emv_c3_processing_restrictions(
 );
 
 /**
+ * Perform Offline Data Authentication for kernel C-3 by applying Fast Dynamic
+ * Data Authentication (fDDA) when neither the Online Required by Reader
+ * Indicator nor the Decline Required by Reader Indicator is set.
+ *
+ * If fDDA fails or cannot be performed, this function will use the Card
+ * Transaction Qualifiers (CTQ) and the Terminal Transaction Qualifiers (TTQ)
+ * to determine whether to update the indicator parameters or to switch
+ * interface.
+ *
+ * @remark See EMV Contactless Book C-3 v2.12, 5.6.1
+ * @remark See EMV Contactless Book C-3 v2.12, Annex C
+ *
+ * @param ctx EMV processing context
+ * @param online_required Online Required by Reader Indicator
+ * @param decline_required Decline Required by Reader Indicator
+ *
+ * @return Zero for success
+ * @return Less than zero for errors. See @ref emv_error_t
+ * @return Greater than zero for EMV processing outcome. See @ref emv_outcome_t
+ */
+int emv_c3_offline_data_authentication(
+	struct emv_ctx_t* ctx,
+	bool* online_required,
+	bool* decline_required
+);
+
+/**
  * Perform Offline Completion for kernel C-3 by determining the outcome from
  * the Online Required by Reader Indicator, the Decline Required by Reader
  * Indicator and the Terminal Transaction Qualifiers (TTQ).

@@ -162,6 +162,10 @@ if (BUILD_TESTING)
 	target_link_libraries(emv_c3_processing_restrictions_test PRIVATE print_helpers emv)
 	add_test(emv_c3_processing_restrictions_test emv_c3_processing_restrictions_test)
 
+	add_executable(emv_c3_offline_data_authentication_test emv_c3_offline_data_authentication_test.c)
+	target_link_libraries(emv_c3_offline_data_authentication_test PRIVATE print_helpers emv)
+	add_test(emv_c3_offline_data_authentication_test emv_c3_offline_data_authentication_test)
+
 	add_executable(emv_c3_offline_completion_test emv_c3_offline_completion_test.c)
 	target_link_libraries(emv_c3_offline_completion_test PRIVATE print_helpers emv)
 	add_test(emv_c3_offline_completion_test emv_c3_offline_completion_test)

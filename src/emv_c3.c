@@ -663,6 +663,95 @@ int emv_c3_processing_restrictions(
 	return 0;
 }
 
+int emv_c3_offline_data_authentication(
+	struct emv_ctx_t* ctx,
+	bool* online_required,
+	bool* decline_required
+)
+{
+	int r;
+	const struct emv_tlv_t* ttq;
+	const struct emv_tlv_t* ctq;
+
+	if (!ctx || !online_required || !decline_required) {
+		emv_debug_trace_msg("ctx=%p, online_required=%p, decline_required=%p",
+			ctx, online_required, decline_required);
+		emv_debug_error("Invalid parameter");
+		return EMV_ERROR_INVALID_PARAMETER;
+	}
+
+	emv_debug_info("Offline data authentication");
+
+	// Offline Data Authentication is only performed for card requested
+	// offline transactions
+	// See EMV Contactless Book C-3 v2.12, 5.6.1
+	if (*online_required || *decline_required) {
+		emv_debug_info("Offline data authentication not required");
+		r = 0;
+		goto exit;
+	}
+
+	ttq = emv_tlv_list_find_const(&ctx->terminal, EMV_TAG_9F66_TTQ);
+	if (!ttq || ttq->length != 4) {
+		emv_debug_trace_msg("ttq=%p, ttq->length=%u",
+			ttq, ttq ? ttq->length : 0);
+		emv_debug_error("Terminal Transaction Qualifiers (9F66) not found or invalid");
+		r = EMV_ERROR_INVALID_CONFIG;
+		goto exit;
+	}
+
+	// Card Transaction Qualifiers (field 9F6C) is optional
+	ctq = emv_tlv_list_find_const(&ctx->icc, EMV_TAG_9F6C_CTQ);
+	if (ctq && ctq->length != 2) {
+		ctq = NULL;
+	}
+
+	// See EMV Contactless Book C-3 v2.12, 5.6.1.2
+	// See EMV Contactless Book C-3 v2.12, Annex C
+	r = emv_oda_apply_fdda(ctx);
+	if (r < 0) {
+		emv_debug_trace_msg("emv_oda_apply_fdda() failed; r=%d", r);
+
+		// fDDA does not perform any card commands and therefore all errors
+		// are internal errors
+		emv_debug_error("Internal error");
+		r = EMV_ERROR_INTERNAL;
+		goto exit;
+	}
+	if (r > 0) {
+		// fDDA failed or the kernel is unable to perform fDDA
+		// See EMV Contactless Book C-3 v2.12, 5.6.1.2
+		emv_debug_error("Offline data authentication failed");
+		if (ctq &&
+			(ctq->value[0] & EMV_CTQ_ONLINE_IF_ODA_FAILED) &&
+			!(ttq->value[0] & EMV_TTQ_OFFLINE_ONLY_READER)
+		) {
+			emv_debug_info("Online processing is required if ODA fails");
+			*online_required = true;
+		} else if (ctq &&
+			(ctq->value[0] & EMV_CTQ_SWITCH_INTERFACE_IF_ODA_FAILED) &&
+			(ttq->value[0] & EMV_TTQ_EMV_CONTACT_SUPPORTED)
+		) {
+			emv_debug_info("Switch interface if ODA fails");
+			r = EMV_OUTCOME_TRY_ANOTHER_INTERFACE;
+			goto exit;
+		} else {
+			emv_debug_info("Decline is required if ODA fails");
+			*decline_required = true;
+		}
+	}
+
+	// Success
+	r = 0;
+	goto exit;
+
+exit:
+	// Clear only records because they are no longer needed and contain
+	// sensitive card data.
+	emv_oda_clear_records(&ctx->oda);
+	return r;
+}
+
 int emv_c3_offline_completion(
 	struct emv_ctx_t* ctx,
 	bool online_required,

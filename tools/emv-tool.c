@@ -849,7 +849,6 @@ static int parse_hex(const char* hex, void* buf, size_t* buf_len)
 static int emv_txn_c3_process(struct emv_ctx_t* emv)
 {
 	int r;
-	const struct emv_tlv_t* ctq;
 	bool online_required = false;
 	bool decline_required = false;
 
@@ -885,49 +884,16 @@ static int emv_txn_c3_process(struct emv_ctx_t* emv)
 			return r;
 	}
 
-	// Card Transaction Qualifiers (field 9F6C) is optional
-	ctq = emv_tlv_list_find_const(&emv->icc, EMV_TAG_9F6C_CTQ);
-	if (ctq && ctq->length != 2) {
-		ctq = NULL;
-	}
-
 	printf("\nProcessing restrictions\n");
 	r = emv_c3_processing_restrictions(emv, &online_required, &decline_required);
 	if (r) {
 		return r;
 	}
 
-	if (!online_required && !decline_required) {
-		const struct emv_tlv_t* ttq;
-
-		printf("\nOffline data authentication\n");
-
-		ttq = emv_tlv_list_find_const(&emv->terminal, EMV_TAG_9F66_TTQ);
-		if (!ttq || ttq->length != 4) {
-			// Presence of Terminal Transaction Qualifiers (field 9F66) should
-			// have been confirmed by emv_c3_card_action_analysis()
-			emv_debug_error("Terminal Transaction Qualifiers (9F66) not found or invalid");
-			return EMV_ERROR_INTERNAL;
-		}
-
-		// This implementation is unable to perform fDDA
-		// See EMV Contactless Book C-3 v2.12, 5.6.1.2
-		emv_debug_info("Unable to perform fDDA");
-		if (ctq &&
-			(ctq->value[0] & EMV_CTQ_ONLINE_IF_ODA_FAILED) &&
-			!(ttq->value[0] & EMV_TTQ_OFFLINE_ONLY_READER)
-		) {
-			emv_debug_info("Card requires online processing if ODA fails");
-			online_required = true;
-		} else if (ctq &&
-			(ctq->value[0] & EMV_CTQ_SWITCH_INTERFACE_IF_ODA_FAILED) &&
-			(ttq->value[0] & EMV_TTQ_EMV_CONTACT_SUPPORTED)
-		) {
-			emv_debug_info("Card requires switch interface if ODA fails");
-			return EMV_OUTCOME_TRY_ANOTHER_INTERFACE;
-		} else {
-			decline_required = true;
-		}
+	printf("\nOffline data authentication\n");
+	r = emv_c3_offline_data_authentication(emv, &online_required, &decline_required);
+	if (r) {
+		return r;
 	}
 
 	// Kernel C-3 requires that TVR is zero and does not use the TSI
