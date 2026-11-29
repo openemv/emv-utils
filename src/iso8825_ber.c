@@ -283,7 +283,9 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 	}
 	memset(oid, 0, sizeof(*oid));
 
-	if (len >= sizeof(oid->value)) {
+	// Assume a maximum of 5 octets per OID subidentifier and that the first
+	// subidentifier is derived from the first two object identifier components
+	if (len > (sizeof(oid->value) / sizeof(oid->value[0]) - 1) * 5) {
 		// OID too long
 		return -2;
 	}
@@ -291,12 +293,18 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 	// See ISO 8825-1:2021, 8.19
 	while (len && oid->length < sizeof(oid->value) / sizeof(oid->value[0])) {
 		uint32_t subid = 0;
+		bool last_octet = false;
 
 		// Decode multibyte subidentifier
 		while (len) {
 			// Determine whether it is the last octet of the subidentifier
 			// See ISO 8825-1:2021, 8.19.2
-			bool last_octet = !(*buf & 0x80);
+			last_octet = !(*buf & 0x80);
+
+			if ((subid >> 25) != 0) { // Fewer than 7 of 32 bits left
+				// Subidentifier too large
+				return -3;
+			}
 
 			// Extract the next 7 bits of the subidentifier
 			// See ISO 8825-1:2021, 8.19.2
@@ -307,6 +315,11 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 
 			if (last_octet)
 				break;
+		}
+
+		if (!last_octet) {
+			// Last octet of subidentifier is missing
+			return -4;
 		}
 
 		// Store subidentifier
@@ -335,7 +348,7 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 	// Confirm that entire OID was decoded
 	if (len) {
 		// OID too long
-		return -3;
+		return -5;
 	}
 
 	return 0;
@@ -420,7 +433,8 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 	}
 	memset(rel_oid, 0, sizeof(*rel_oid));
 
-	if (len > sizeof(rel_oid->value)) {
+	// Assume a maximum of 5 octets per RELATIVE-OID subidentifier
+	if (len > sizeof(rel_oid->value) / sizeof(rel_oid->value[0]) * 5) {
 		// RELATIVE-OID too long
 		return -2;
 	}
@@ -428,12 +442,18 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 	// See ISO 8825-1:2021, 8.20
 	while (len && rel_oid->length < sizeof(rel_oid->value) / sizeof(rel_oid->value[0])) {
 		uint32_t subid = 0;
+		bool last_octet = false;
 
 		// Decode multibyte subidentifier
 		while (len) {
 			// Determine whether it is the last octet of the subidentifier
 			// See ISO 8825-1:2021, 8.20.2
-			bool last_octet = !(*buf & 0x80);
+			last_octet = !(*buf & 0x80);
+
+			if ((subid >> 25) != 0) { // Fewer than 7 of 32 bits left
+				// Subidentifier too large
+				return -3;
+			}
 
 			// Extract the next 7 bits of the subidentifier
 			// See ISO 8825-1:2021, 8.20.2
@@ -446,6 +466,11 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 				break;
 		}
 
+		if (!last_octet) {
+			// Last octet of subidentifier is missing
+			return -4;
+		}
+
 		// Store subidentifier
 		rel_oid->value[rel_oid->length] = subid;
 		++rel_oid->length;
@@ -454,7 +479,7 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 	// Confirm that entire RELATIVE-OID was decoded
 	if (len) {
 		// RELATIVE-OID too long
-		return -3;
+		return -5;
 	}
 
 	return 0;
