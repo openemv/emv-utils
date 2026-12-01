@@ -2424,6 +2424,11 @@ static void emv_str_list_init(struct str_itr_t* itr, char* buf, size_t len)
 {
 	itr->ptr = buf;
 	itr->len = len;
+
+	if (buf && len) {
+		// NULL terminate empty string list
+		buf[0] = 0;
+	}
 }
 
 ATTRIBUTE_FORMAT_PRINTF(2, 3)
