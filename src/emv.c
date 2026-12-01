@@ -2,7 +2,7 @@
  * @file emv.c
  * @brief High level EMV library interface
  *
- * Copyright 2023-2025 Leon Lynch
+ * Copyright 2023-2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -902,7 +902,7 @@ int emv_read_application_data(struct emv_ctx_t* ctx)
 
 		// Internal error; terminate session
 		emv_debug_error("Internal error");
-		r = EMV_TAL_ERROR_INTERNAL;
+		r = EMV_ERROR_INTERNAL;
 		goto error;
 	}
 
@@ -1577,7 +1577,7 @@ int emv_card_action_analysis(struct emv_ctx_t* ctx)
 	if (!ctx->tvr) {
 		emv_debug_trace_msg("tvr=%p", ctx->tvr);
 		emv_debug_error("Invalid context variable");
-		return EMV_ODA_ERROR_INVALID_PARAMETER;
+		return EMV_ERROR_INVALID_PARAMETER;
 	}
 
 	emv_debug_info("Card action analysis");

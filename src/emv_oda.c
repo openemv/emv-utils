@@ -2,7 +2,7 @@
  * @file emv_oda.c
  * @brief EMV Offline Data Authentication (ODA) helper functions
  *
- * Copyright 2025 Leon Lynch
+ * Copyright 2025-2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -697,7 +697,7 @@ int emv_oda_apply_dda(struct emv_ctx_t* ctx)
 	if (r) {
 		emv_debug_trace_msg("emv_tlv_sources_init_from_ctx() failed; r=%d", r);
 		emv_debug_error("Failed to build DDOL sources");
-		return EMV_ERROR_INTERNAL;
+		return EMV_ODA_ERROR_INTERNAL;
 	}
 
 	// Build DDOL data
