@@ -327,6 +327,37 @@ static const struct xpdu_t test_tpdu_case_3_ins_xor_ff[] = {
 };
 static const uint8_t test_tpdu_case_3_ins_xor_ff_data[] = { 0x90, 0x00 };
 
+// TPDU exchanges for case 4 using INS XOR 'FF' then INS procedure bytes
+// The ICC requests the first two data bytes individually using INS XOR 'FF'
+// and then the remaining data bytes using INS
+// See ISO 7816-3:2006, 10.3.3, table 11
+static const struct xpdu_t test_tpdu_case_4_ins_xor_ff[] = {
+	{
+		5, (uint8_t[]){ 0x00, 0xA4, 0x04, 0x00, 0x0E }, // SELECT
+		1, (uint8_t[]){ 0x5B },
+	},
+	{
+		1, (uint8_t[]){ 0x31 },
+		1, (uint8_t[]){ 0x5B },
+	},
+	{
+		1, (uint8_t[]){ 0x50 },
+		1, (uint8_t[]){ 0xA4 },
+	},
+	{
+		12, (uint8_t[]){ 0x41, 0x59, 0x2E, 0x53, 0x59, 0x53, 0x2E, 0x44, 0x44, 0x46, 0x30, 0x31 },
+		2, (uint8_t[]){ 0x61, 0x26 },
+	},
+	{
+		5, (uint8_t[]){ 0x00, 0xC0, 0x00, 0x00, 0x26 },
+		0x29, (uint8_t[]){ 0xC0, 0x6F, 0x24, 0x84, 0x0E, 0x31, 0x50, 0x41, 0x59, 0x2E, 0x53, 0x59, 0x53, 0x2E, 0x44, 0x44, 0x46, 0x30, 0x31, 0xA5, 0x12, 0x88, 0x01, 0x01, 0x5F, 0x2D, 0x08, 0x65, 0x6E, 0x65, 0x73, 0x66, 0x72, 0x64, 0x65, 0x9F, 0x11, 0x01, 0x01, 0x90, 0x00 },
+	},
+	{ 0 }
+};
+static const uint8_t test_tpdu_case_4_ins_xor_ff_data[] = {
+	0x6F, 0x24, 0x84, 0x0E, 0x31, 0x50, 0x41, 0x59, 0x2E, 0x53, 0x59, 0x53, 0x2E, 0x44, 0x44, 0x46, 0x30, 0x31, 0xA5, 0x12, 0x88, 0x01, 0x01, 0x5F, 0x2D, 0x08, 0x65, 0x6E, 0x65, 0x73, 0x66, 0x72, 0x64, 0x65, 0x9F, 0x11, 0x01, 0x01,
+};
+
 int main(void)
 {
 	int r;
@@ -904,6 +935,39 @@ int main(void)
 	if (memcmp(r_apdu, test_tpdu_case_3_ins_xor_ff_data, r_apdu_len) != 0) {
 		fprintf(stderr, "emv_ttl_trx() failed; incorrect response data\n");
 		print_buf("r_apdu", r_apdu, r_apdu_len);
+		return 1;
+	}
+	if (sw1sw2 != 0x9000) {
+		fprintf(stderr, "Unexpected SW1-SW2 %04X\n", sw1sw2);
+		return 2;
+	}
+	printf("Success\n");
+
+	// Test APDU case 4; normal processing (using INS XOR 'FF' then INS procedure bytes)
+	printf("\nTesting APDU case 4 (TPDU mode); normal processing (using INS XOR 'FF' then INS procedure bytes)...\n");
+	emul_ctx.xpdu_list = test_tpdu_case_4_ins_xor_ff;
+	emul_ctx.xpdu_current = NULL;
+	data_len = sizeof(data);
+
+	r = emv_ttl_select_by_df_name(
+		&ttl,
+		PSE,
+		sizeof(PSE) - 1,
+		data,
+		&data_len,
+		&sw1sw2
+	);
+	if (r) {
+		fprintf(stderr, "emv_ttl_trx() failed; r=%d\n", r);
+		return 1;
+	}
+	if (data_len != sizeof(test_tpdu_case_4_ins_xor_ff_data)) {
+		fprintf(stderr, "emv_ttl_trx() failed; incorrect response data length\n");
+		return 1;
+	}
+	if (memcmp(data, test_tpdu_case_4_ins_xor_ff_data, data_len) != 0) {
+		fprintf(stderr, "emv_ttl_trx() failed; incorrect response data\n");
+		print_buf("data", data, data_len);
 		return 1;
 	}
 	if (sw1sw2 != 0x9000) {

@@ -42,8 +42,10 @@ int emv_ttl_trx(
 
 	// C-TPDU header: CLA INS P1 P2 P3
 	uint8_t c_tpdu_header[5];
-	// C-TPDU data: found after P3; NULL if absent
+	// C-TPDU data: remaining data bytes to transmit; NULL if absent
 	const void* c_tpdu_data = NULL;
+	// C-TPDU data length: number of remaining data bytes to transmit
+	size_t c_tpdu_data_len = 0;
 
 	// Next buffer to transmit
 	const void* tx_buf;
@@ -104,6 +106,7 @@ int emv_ttl_trx(
 		) {
 			// Locate C-TPDU data
 			c_tpdu_data = c_apdu + 5;
+			c_tpdu_data_len = c_tpdu_header[4]; // Lc
 		}
 
 		tx_buf = c_tpdu_header;
@@ -192,7 +195,7 @@ int emv_ttl_trx(
 
 			// ACK: Send remaining data bytes
 			if (procedure_byte == INS) {
-				if (!c_tpdu_data) {
+				if (!c_tpdu_data_len) {
 					// Unexpected procedure byte if no data available
 					memcpy(r_apdu, rx_buf, rx_len);
 					*r_apdu_len = rx_len;
@@ -200,17 +203,17 @@ int emv_ttl_trx(
 				}
 
 				tx_buf = c_tpdu_data;
-				tx_buf_len = c_tpdu_header[4]; // Next transmit length is Lc
+				tx_buf_len = c_tpdu_data_len;
 
 				// No more data available
-				c_tpdu_data = NULL;
+				c_tpdu_data_len = 0;
 
 				continue;
 			}
 
-			// ACK: Send next byte
+			// ACK: Send next data byte
 			if (procedure_byte == (INS ^ 0xFF)) {
-				if (!c_tpdu_data) {
+				if (!c_tpdu_data_len) {
 					// Unexpected procedure byte if no data available
 					memcpy(r_apdu, rx_buf, rx_len);
 					*r_apdu_len = rx_len;
@@ -220,26 +223,7 @@ int emv_ttl_trx(
 				tx_buf = c_tpdu_data;
 				tx_buf_len = 1;
 				++c_tpdu_data;
-
-				// Case 3: CLA INS P1 P2 Lc [Data(Lc)]
-				// If c_tpdu_data is at the end of [Data(Lc)],
-				// no more data is available
-				if (apdu_case == ISO7816_APDU_CASE_3S &&
-					c_tpdu_data - c_apdu >= c_apdu_len
-				) {
-					// No more data available
-					c_tpdu_data = NULL;
-				}
-
-				// Case 4: CLA INS P1 P2 Lc [Data(Lc)] Le
-				// If c_tpdu_data is at the end of [Data(Lc)],
-				// no more data is available
-				if (apdu_case == ISO7816_APDU_CASE_4S &&
-					c_tpdu_data - c_apdu >= c_apdu_len - 1
-				) {
-					// No more data available
-					c_tpdu_data = NULL;
-				}
+				--c_tpdu_data_len;
 
 				continue;
 			}
