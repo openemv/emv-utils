@@ -81,6 +81,16 @@ int emv_ttl_trx(
 			return -2;
 	}
 
+	// Cache C-TPDU header for use by INS and Le processing
+	if (apdu_case == ISO7816_APDU_CASE_1) {
+		// Build case 1 C-TPDU header
+		memcpy(c_tpdu_header, c_apdu, 4);
+		c_tpdu_header[4] = 0; // P3 = 0
+	} else {
+		// Build case 2S/3S/4S C-TPDU header
+		memcpy(c_tpdu_header, c_apdu, 5);
+	}
+
 	if (ctx->cardreader.mode == EMV_CARDREADER_MODE_APDU) {
 		// For APDU mode, transmit C-APDU as-is
 		tx_buf = c_apdu;
@@ -88,15 +98,6 @@ int emv_ttl_trx(
 
 	} else if (ctx->cardreader.mode == EMV_CARDREADER_MODE_TPDU) {
 		// For TPDU mode, transmit C-TPDU header and wait for procedure byte
-
-		if (apdu_case == ISO7816_APDU_CASE_1) {
-			// Build case 1 C-TPDU header
-			memcpy(c_tpdu_header, c_apdu, 4);
-			c_tpdu_header[4] = 0; // P3 = 0
-		} else {
-			// Build case 2S/3S/4S C-TPDU header
-			memcpy(c_tpdu_header, c_apdu, 5);
-		}
 
 		if (apdu_case == ISO7816_APDU_CASE_3S ||
 			apdu_case == ISO7816_APDU_CASE_4S
@@ -140,8 +141,8 @@ int emv_ttl_trx(
 
 		emv_debug_rtpdu(rx_buf, rx_len);
 
-		// Store INS of most recent tx for later use
-		INS = *((uint8_t*)(tx_buf + 1));
+		// Store INS of most recent command for later use
+		INS = c_tpdu_header[1];
 
 		// Extract SW1-SW2 status bytes
 		if (rx_len > 1) {
@@ -401,7 +402,6 @@ int emv_ttl_trx(
 		if (tx_update_le) {
 			// Update Le for next transmission
 			// See EMV Contact Interface Specification v1.0, 9.2.2.3.1, table 25
-			memcpy(c_tpdu_header, tx_buf, 4);
 			c_tpdu_header[4] = SW2; // P3 = Le
 			tx_buf = c_tpdu_header;
 			tx_buf_len = sizeof(c_tpdu_header);
