@@ -2,7 +2,7 @@
  * @file emv_ttl.c
  * @brief EMV Terminal Transport Layer (TTL)
  *
- * Copyright 2021, 2024-2025 Leon Lynch
+ * Copyright 2021, 2024-2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -52,7 +52,7 @@ int emv_ttl_trx(
 	// Current position in R-APDU output
 	uint8_t* r_apdu_ptr = r_apdu;
 
-	if (!ctx || !c_apdu || !c_apdu_len || !r_apdu || !r_apdu_len || !*r_apdu_len || !sw1sw2) {
+	if (!ctx || !c_apdu || !c_apdu_len || !r_apdu || !r_apdu_len || *r_apdu_len < 2 || !sw1sw2) {
 		return -1;
 	}
 
