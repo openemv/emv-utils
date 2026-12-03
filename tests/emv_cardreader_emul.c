@@ -2,7 +2,7 @@
  * @file emv_cardreader_emul.c
  * @brief Basic card reader emulation for unit tests
  *
- * Copyright 2024 Leon Lynch
+ * Copyright 2024, 2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -58,6 +58,12 @@ int emv_cardreader_emul(
 		fprintf(stderr, "Incorrect transmit data\n");
 		exit(1);
 		return -103;
+	}
+
+	if (*rx_buf_len < xpdu->r_xpdu_len) {
+		fprintf(stderr, "Insufficient receive buffer\n");
+		exit(1);
+		return -104;
 	}
 
 	memcpy(rx_buf, xpdu->r_xpdu, xpdu->r_xpdu_len);

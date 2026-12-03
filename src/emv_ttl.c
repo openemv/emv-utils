@@ -123,7 +123,7 @@ int emv_ttl_trx(
 	do {
 		int r;
 		uint8_t INS;
-		uint8_t rx_buf[EMV_RAPDU_MAX];
+		uint8_t rx_buf[1 + EMV_RAPDU_MAX]; // R-TPDU: INS + Data + SW1-SW2
 		size_t rx_len = sizeof(rx_buf);
 		uint8_t SW1;
 		uint8_t SW2;
