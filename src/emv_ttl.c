@@ -149,10 +149,10 @@ int emv_ttl_trx(
 
 		// Extract SW1-SW2 status bytes
 		if (rx_len > 1) {
-			SW1 = *((uint8_t*)(rx_buf + rx_len - 2));
-			SW2 = *((uint8_t*)(rx_buf + rx_len - 1));
+			SW1 = rx_buf[rx_len - 2];
+			SW2 = rx_buf[rx_len - 1];
 		} else {
-			SW1 = *((uint8_t*)rx_buf);
+			SW1 = rx_buf[0];
 			SW2 = 0xFF;
 		}
 
@@ -182,7 +182,7 @@ int emv_ttl_trx(
 		// See ISO 7816-3:2006, 10.3.3
 		// See EMV Contact Interface Specification v1.0, 9.2.2.3.1, table 25
 		if (rx_len == 1) {
-			uint8_t procedure_byte = *((uint8_t*)rx_buf);
+			uint8_t procedure_byte = rx_buf[0];
 
 			// Wait for another procedure byte
 			if (procedure_byte == 0x60) {
@@ -319,7 +319,7 @@ int emv_ttl_trx(
 			}
 
 			// Verify leading INS byte in R-TPDU
-			if (memcmp(rx_buf, &INS, 1) != 0) {
+			if (rx_buf[0] != INS) {
 				// R-TPDU data response should have leading INS byte
 				return 10;
 			}
