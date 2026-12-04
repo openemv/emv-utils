@@ -299,6 +299,23 @@ static const uint8_t test_tpdu_case_4_warning2_data[] = {
 	0x6F, 0x24, 0x84, 0x0E, 0x31, 0x50, 0x41, 0x59, 0x2E, 0x53, 0x59, 0x53, 0x2E, 0x44, 0x44, 0x46, 0x30, 0x31, 0xA5, 0x12, 0x88, 0x01, 0x01, 0x5F, 0x2D, 0x08, 0x65, 0x6E, 0x65, 0x73, 0x66, 0x72, 0x64, 0x65, 0x9F, 0x11, 0x01, 0x01,
 };
 
+// TPDU exchanges for case 4 error processing ('6C' before GET RESPONSE)
+// The ICC aborts the process using '6C' after receiving the command data
+// and the TTL must not repeat the command
+// See ISO 7816-3:2006, 12.2.5, case 4S.1
+static const struct xpdu_t test_tpdu_case_4_error_6c[] = {
+	{
+		5, (uint8_t[]){ 0x00, 0xA4, 0x04, 0x00, 0x0E }, // SELECT
+		1, (uint8_t[]){ 0xA4 },
+	},
+	{
+		14, (uint8_t[]){ 0x31, 0x50, 0x41, 0x59, 0x2E, 0x53, 0x59, 0x53, 0x2E, 0x44, 0x44, 0x46, 0x30, 0x31 },
+		2, (uint8_t[]){ 0x6C, 0x26 },
+	},
+	{ 0 }
+};
+static const uint8_t test_tpdu_case_4_error_6c_data[] = { 0x6C, 0x26 };
+
 // TPDU exchanges for case 3 using only INS XOR 'FF' procedure bytes
 // The ICC requests each data byte individually using INS XOR 'FF'
 // See ISO 7816-3:2006, 10.3.3, table 11
@@ -918,6 +935,39 @@ int main(void)
 		return 1;
 	}
 	if (sw1sw2 != 0x6286) {
+		fprintf(stderr, "Unexpected SW1-SW2 %04X\n", sw1sw2);
+		return 2;
+	}
+	printf("Success\n");
+
+	// Test APDU case 4; error processing ('6C' before GET RESPONSE)
+	printf("\nTesting APDU case 4 (TPDU mode); error processing ('6C' before GET RESPONSE)...\n");
+	emul_ctx.xpdu_list = test_tpdu_case_4_error_6c;
+	emul_ctx.xpdu_current = NULL;
+	data_len = sizeof(data);
+
+	r = emv_ttl_select_by_df_name(
+		&ttl,
+		PSE,
+		sizeof(PSE) - 1,
+		data,
+		&data_len,
+		&sw1sw2
+	);
+	if (r) {
+		fprintf(stderr, "emv_ttl_trx() failed; r=%d\n", r);
+		return 1;
+	}
+	if (data_len != 0) {
+		fprintf(stderr, "emv_ttl_trx() failed; incorrect response data length\n");
+		return 1;
+	}
+	if (memcmp(data, test_tpdu_case_4_error_6c_data, data_len) != 0) {
+		fprintf(stderr, "emv_ttl_trx() failed; incorrect response data\n");
+		print_buf("data", data, data_len);
+		return 1;
+	}
+	if (sw1sw2 != 0x6C26) {
 		fprintf(stderr, "Unexpected SW1-SW2 %04X\n", sw1sw2);
 		return 2;
 	}

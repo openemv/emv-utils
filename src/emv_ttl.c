@@ -267,9 +267,22 @@ int emv_ttl_trx(
 					return 8;
 				}
 
-				// Update Le for next transmission
-				tx_update_le = true;
-				break;
+				// Update Le for next transmission if the initial command is
+				// APDU case 2 or the most recent command is GET RESPONSE (also
+				// case 2)
+				// See ISO 7816-3:2006, 12.2.3, case 2S.3
+				if (apdu_case == ISO7816_APDU_CASE_2S ||
+					INS == 0xC0
+				) {
+					tx_update_le = true;
+					break;
+				}
+
+				// For APDU case 4, status 6CXX before GET RESPONSE indicates
+				// that the process is aborted
+				// See ISO 7816-3:2006, 12.2.5, case 4S.1
+
+				// Intentional fallthrough to default processing
 
 			default:
 				// Terminal Application Layer (TAL) should receive the SW1-SW2
