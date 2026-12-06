@@ -25,6 +25,7 @@
 #include "emv_tags.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h> // For malloc() and free()
 #include <string.h>
 #include <assert.h>
@@ -776,6 +777,10 @@ int emv_format_n_to_uint(const uint8_t* buf, size_t buf_len, uint32_t* value)
 			return 1;
 		}
 		// Shift decimal digit into output value
+		if (*value > (UINT32_MAX - digit) / 10) {
+			// Value will exceed 32-bit maximum
+			return -2;
+		}
 		*value = (*value * 10) + digit;
 
 		// Extract least significant nibble
@@ -785,6 +790,10 @@ int emv_format_n_to_uint(const uint8_t* buf, size_t buf_len, uint32_t* value)
 			return 2;
 		}
 		// Shift decimal digit into output value
+		if (*value > (UINT32_MAX - digit) / 10) {
+			// Value will exceed 32-bit maximum
+			return -2;
+		}
 		*value = (*value * 10) + digit;
 	}
 

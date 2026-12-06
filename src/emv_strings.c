@@ -1992,7 +1992,17 @@ int emv_format_n_get_string(const uint8_t* buf, size_t buf_len, char* str, size_
 	int r;
 	uint32_t value;
 
+	if (!buf || !buf_len || !str || !str_len) {
+		return -1;
+	}
+
 	r = emv_format_n_to_uint(buf, buf_len, &value);
+	if (r < 0) {
+		// Value exceeds 32-bit
+		strncpy(str, "32-bit overflow", str_len);
+		str[str_len - 1] = 0;
+		return 0;
+	}
 	if (r) {
 		return r;
 	}
