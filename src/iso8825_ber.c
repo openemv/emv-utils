@@ -82,11 +82,150 @@ int iso8825_ber_tag_decode(const void* ptr, size_t len, unsigned int* tag)
 	return offset;
 }
 
+static int iso8825_ber_len_decode(const void* ptr, size_t len, unsigned int* length)
+{
+	const uint8_t* buf = ptr;
+	size_t offset = 0;
+
+	if (!ptr || !length) {
+		return -1;
+	}
+	if (!len) {
+		// End of encoded data
+		return 0;
+	}
+
+	if (buf[offset] == ISO8825_BER_LEN_INDEFINITE_FORM) {
+		// Indefinite form is not supported by this function
+		return -2;
+	}
+
+	if (buf[offset] & ISO8825_BER_LEN_LONG_FORM) {
+		// Long length form
+		// See ISO 8825-1:2021, 8.1.3.5
+
+		// Remaining bits indicate number of length octets
+		size_t octet_count = buf[offset] & ISO8825_BER_LEN_LONG_FORM_COUNT_MASK;
+		++offset;
+
+		if (octet_count > sizeof(*length)) {
+			// Decoded length field size is too small for long length
+			// form octets
+			return -14;
+		}
+
+		// Validate length octet count
+		if (offset + octet_count > len) {
+			return -15;
+		}
+
+		// Shift length octets into length field
+		*length = 0;
+		for (size_t i = 0; i < octet_count; ++i) {
+			// Each subsequent octet is the next 8 bits of the length value
+			// See ISO 8825-1:2021, 8.1.3.5
+			*length <<= 8;
+			*length |= buf[offset];
+			++offset;
+		}
+	} else {
+		// Short length form
+		// Remaining bits indicate number of content octets
+		// See ISO 8825-1:2021, 8.1.3.4
+		*length = buf[offset];
+		++offset;
+	}
+
+	return offset;
+}
+
+static int iso8825_ber_eoc_find(const void* ptr, size_t len, unsigned int* content_len)
+{
+	int r;
+	const uint8_t* buf = ptr;
+	size_t offset = 0;
+	size_t nesting = 0;
+
+	// BER decode content octets to find end-of-content without recursion by
+	// counting the nested indefinite length form fields
+	do {
+		size_t inner_offset = offset;
+		unsigned int inner_tag;
+		unsigned int inner_length;
+
+		r = iso8825_ber_tag_decode(buf + inner_offset, len - inner_offset, &inner_tag);
+		if (r < 0) {
+			// Error while decoding inner TLV
+			return -7;
+		}
+		if (r == 0) {
+			// Unexpected end-of-data before end-of-content
+			return -8;
+		}
+		inner_offset += r;
+
+		if (inner_offset >= len) {
+			// Not enough bytes remaining for inner TLV length octets
+			return -9;
+		}
+
+		// Check for end-of-content which must be two zero octets
+		// See ISO 8825-1:2021, 8.1.5
+		if (inner_tag == ASN1_EOC) {
+			if (buf[inner_offset] != 0x00) {
+				// Invalid end-of-content
+				return -10;
+			}
+
+			if (!nesting) {
+				// Exclude end-of-content from length
+				*content_len = offset;
+				return 0;
+			}
+
+			// Step over the end-of-content of the inner TLV
+			--nesting;
+			offset = inner_offset + 1;
+			continue;
+		}
+
+		if (buf[inner_offset] == ISO8825_BER_LEN_INDEFINITE_FORM) {
+			// Ensure that this is a constructed type
+			if ((buf[offset] & ISO8825_BER_CONSTRUCTED) == 0) {
+				// Inner TLV with indefinite length form is not constructed
+				return -11;
+			}
+
+			// Step into the content of the inner TLV
+			++nesting;
+			offset = inner_offset + 1;
+			continue;
+		}
+
+		r = iso8825_ber_len_decode(buf + inner_offset, len - inner_offset, &inner_length);
+		if (r <= 0) {
+			// Error while decoding inner TLV
+			return -12;
+		}
+		inner_offset += r;
+
+		// Validate inner TLV length
+		if (inner_length > len - inner_offset) {
+			// Error while decoding inner TLV
+			return -13;
+		}
+
+		// Skip the content of the inner TLV
+		offset = inner_offset + inner_length;
+	} while (true);
+}
+
 int iso8825_ber_decode(const void* ptr, size_t len, struct iso8825_tlv_t* tlv)
 {
 	int r;
 	const uint8_t* buf = ptr;
 	size_t offset = 0;
+	size_t eoc_len = 0;
 
 	if (!ptr || !tlv) {
 		return -1;
@@ -120,83 +259,38 @@ int iso8825_ber_decode(const void* ptr, size_t len, struct iso8825_tlv_t* tlv)
 		// Indefinite length form
 		// See ISO 8825-1:2021, 8.1.3.6
 		++offset;
-		tlv->length = 0;
-		tlv->value = &buf[offset];
 
 		// Ensure that this is a constructed type
 		if ((buf[0] & ISO8825_BER_CONSTRUCTED) == 0) {
 			return -6;
 		}
 
-		// BER decode content octets to find end-of-content
-		do {
-			struct iso8825_tlv_t inner_tlv;
-
-			r = iso8825_ber_decode(tlv->value + tlv->length, len - offset - tlv->length, &inner_tlv);
-			if (r < 0) {
-				// Error while decoding inner TLV
-				return -7;
-			}
-			if (r == 0) {
-				// Unexpected end-of-data before end-of-content
-				return -8;
-			}
-
-			// Check for end-of-content but intentionally ignore length
-			// See ISO 8825-1:2021, 8.1.5
-			if (inner_tlv.tag == ASN1_EOC) {
-				break;
-			}
-
-			// Add consumed bytes to length
-			// Exclude end-of-content from length
-			tlv->length += r;
-		} while (true);
-
-	} else if (buf[offset] & ISO8825_BER_LEN_LONG_FORM) {
-		// Long length form
-		// See ISO 8825-1:2021, 8.1.3.5
-
-		// Remaining bits indicate number of length octets
-		size_t octet_count = buf[offset] & ISO8825_BER_LEN_LONG_FORM_COUNT_MASK;
-		++offset;
-
-		if (octet_count > sizeof(tlv->length)) {
-			// Decoded length field size is too small for long length
-			// form octets
-			return -9;
+		r = iso8825_ber_eoc_find(buf + offset, len - offset, &tlv->length);
+		if (r) {
+			return r;
 		}
 
-		// Validate length octet count
-		if (offset + octet_count > len) {
-			return -10;
-		}
+		// End-of-content octets are part of the encoding, not the content
+		// See ISO 8825-1:2021, 8.1.5
+		eoc_len = 2;
 
-		// Shift length octets into length field
-		tlv->length = 0;
-		for (size_t i = 0; i < octet_count; ++i) {
-			// Each subsequent octet is the next 8 bits of the length value
-			// See ISO 8825-1:2021, 8.1.3.5
-			tlv->length <<= 8;
-			tlv->length |= buf[offset];
-			++offset;
-		}
 	} else {
-		// Short length form
-		// Remaining bits indicate number of content octets
-		// See ISO 8825-1:2021, 8.1.3.4
-		tlv->length = buf[offset];
-		++offset;
+		// Definite length form
+		r = iso8825_ber_len_decode(buf + offset, len - offset, &tlv->length);
+		if (r < 0) {
+			return r;
+		}
+		offset += r;
 	}
 
 	// Validate tag length
-	if (offset + tlv->length > len) {
-		return -11;
+	if (tlv->length > len - offset) {
+		return -16;
 	}
 
-	// Consume content
+	// Consume encoded data
 	tlv->value = &buf[offset];
-	offset += tlv->length;
+	offset += tlv->length + eoc_len;
 
 	// Capture class and primitive/constructed bits as flags
 	tlv->flags = buf[0] & (ISO8825_BER_CLASS_MASK | ISO8825_BER_CONSTRUCTED);

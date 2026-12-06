@@ -90,6 +90,10 @@ if (BUILD_TESTING)
 	target_link_libraries(emv_terminal_risk_management_test PRIVATE emv_cardreader_emul print_helpers emv)
 	add_test(emv_terminal_risk_management_test emv_terminal_risk_management_test)
 
+	add_executable(iso8825_ber_decode_test iso8825_ber_decode_test.c)
+	target_link_libraries(iso8825_ber_decode_test PRIVATE iso8825)
+	add_test(iso8825_ber_decode_test iso8825_ber_decode_test)
+
 	add_executable(iso8825_oid_decode_test iso8825_oid_decode_test.c)
 	target_link_libraries(iso8825_oid_decode_test PRIVATE iso8825)
 	add_test(iso8825_oid_decode_test iso8825_oid_decode_test)

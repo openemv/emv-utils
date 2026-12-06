@@ -1028,6 +1028,64 @@ if(TARGET emv-decode AND BUILD_TESTING)
 			PASS_REGULAR_EXPRESSION ${emv_decode_asn1_test3_regex}
 	)
 
+	# Test decoding of indefinite length form followed by definite length form
+	add_test(NAME emv_decode_indefinite_test1
+		COMMAND emv-decode --ber 3080020105000004010A
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test1_regex
+		"^30 : \\[3\\][\r\n]"
+		"  02 : \\[1\\] 05[\r\n]"
+		"04 : \\[1\\] 0A[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test1
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test1_regex}
+	)
+
+	add_test(NAME emv_decode_indefinite_test2
+		COMMAND emv-decode --tlv 3080020105000004010A
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test2_regex
+		"^30 \\| ASN\\.1 Sequence : \\[3\\][\r\n]"
+		"  02 \\| ASN\\.1 Integer : \\[1\\] 05 \\(5\\)[\r\n]"
+		"04 \\| ASN\\.1 Octet string : \\[1\\] 0A[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test2
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test2_regex}
+	)
+
+	# Test decoding of indefinite length form with invalid nested content
+	add_test(NAME emv_decode_indefinite_test3
+		COMMAND emv-decode --ber 308031030202050000
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test3_regex
+		"^30 : \\[5\\][\r\n]"
+		"  31 : \\[3\\][\r\n]"
+		"BER decoding error -16 at offset 4\\; remaining invalid data: 02 02 05 00 00[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test3
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test3_regex}
+	)
+
+	add_test(NAME emv_decode_indefinite_test4
+		COMMAND emv-decode --tlv 308031030202050000
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test4_regex
+		"^30 \\| ASN\\.1 Sequence : \\[5\\][\r\n]"
+		"  31 \\| ASN\\.1 Set : \\[3\\][\r\n]"
+		"BER decoding error -16 at offset 4\\; remaining invalid data: 02 02 05 00 00[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test4
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test4_regex}
+	)
+
 	# Test decoding of Offline Data Authentication fields with verbosity:
 	# - Issuer Public Key Certificate (field 90)
 	# - Signed Static Application Data (field 93)
