@@ -2,7 +2,7 @@
  * @file emv_tlv.h
  * @brief EMV TLV structures and helper functions
  *
- * Copyright 2021, 2023-2025 Leon Lynch
+ * Copyright 2021, 2023-2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -268,6 +268,10 @@ const struct emv_tlv_t* emv_tlv_sources_itr_find_next_const(
  * allows the caller to inspect the list after parsing failed but requires
  * the caller to clear the list using @ref emv_tlv_list_clear() to avoid
  * memory leaks.
+ *
+ * @note The maximum nesting depth of constructed/template fields is determined
+ * by the library build to limit recursion depth, and exceeding it is
+ * considered a parse error.
  *
  * @param ptr Encoded EMV data
  * @param len Length of encoded EMV data in bytes
