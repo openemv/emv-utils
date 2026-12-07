@@ -57,3 +57,12 @@
    ...
    fun:SCardEstablishContext
 }
+
+{
+   SCardListReaders() allocations not cleaned up by SCardReleaseContext()
+   Memcheck:Leak
+   match-leak-kinds: reachable
+   fun:realloc
+   ...
+   fun:SCardListReaders
+}
