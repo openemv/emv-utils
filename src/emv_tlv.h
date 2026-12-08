@@ -275,6 +275,10 @@ const struct emv_tlv_t* emv_tlv_sources_itr_find_next_const(
  * the caller to clear the list using @ref emv_tlv_list_clear() to avoid
  * memory leaks.
  *
+ * @note The maximum nesting depth of constructed/template fields is determined
+ * by the library build to limit recursion depth, and exceeding it is
+ * considered a parse error.
+ *
  * @param ptr Encoded EMV data
  * @param len Length of encoded EMV data in bytes
  * @param list Decoded EMV TLV list output.

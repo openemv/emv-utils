@@ -1,7 +1,7 @@
 #!/bin/bash
 
 ##############################################################################
-# Copyright 2025 Leon Lynch
+# Copyright 2025-2026 Leon Lynch
 #
 # This file is licensed under the terms of the MIT license.
 # See LICENSE file.
@@ -43,58 +43,60 @@ check_year_range() {
     return 1
 }
 
-# Function to validate copyright header in staged file content
+# Function to validate copyright notices in staged file content
 validate_copyright() {
     local file="$1"
+    local result=0
 
-    # Get staged content of the file
-    local staged_content=$(git show ":$file" 2>/dev/null)
+    # Skip license files because they carry third-party copyright notices
+    case "${file##*/}" in
+        LICENSE*|COPYING*) return 0 ;;
+    esac
 
-    # Skip if we can't get staged content (deleted files, etc.)
-    if [ $? -ne 0 ] || [ -z "$staged_content" ]; then
-        return 0
-    fi
+    # Look for copyright notices in the staged content. Requiring the year to
+    # closely follow the word avoids matching prose that merely refers to
+    # copyright, while -I ignores binary files and --cached uses the index.
+    local copyright_lines
+    local status=0
+    copyright_lines=$(git grep --no-color --cached -I -h -n -i -E -e 'copyright[^0-9]{0,20}[0-9]{4}' -- ":(literal)$file") || status=$?
 
-    # Check if it's a binary file by looking at staged content
-    if echo "$staged_content" | head -1 | grep -qP '[\x00-\x08\x0E-\x1F\x7F]'; then
-        return 0
-    fi
-
-    # Look for copyright header in first 10 lines of staged content
-    local copyright_line=$(echo "$staged_content" | head -10 | grep -i "copyright" | head -1)
-
-    # If no copyright header found, that's fine
-    if [ -z "$copyright_line" ]; then
-        return 0
-    fi
-
-    # Extract year information from copyright line
-    local year_valid=false
-
-    # Extract all year patterns from the line
-    while IFS= read -r year_match; do
-        if [ -n "$year_match" ] && check_year_range "$year_match"; then
-            year_valid=true
-            break
-        fi
-    done < <(echo "$copyright_line" | grep -oE '[0-9]{4}(-[0-9]{4})?')
-
-    if [ "$year_valid" = true ]; then
-        return 0
-    else
-        echo "⚠️ $file does not include copyright for year $CURRENT_YEAR"
+    # git grep reports no match as status 1, while anything else is an error
+    if [ "$status" -gt 1 ]; then
+        echo "⚠️ $file could not be searched for copyright notices"
         return 1
     fi
+
+    # If no copyright notice found, that's fine
+    if [ -z "$copyright_lines" ]; then
+        return 0
+    fi
+
+    # Every copyright notice must include the current year, which also detects
+    # notices that are displayed by the application itself
+    while IFS= read -r copyright_line; do
+        # Extract year information from copyright line
+        local year_valid=false
+
+        # Extract all year patterns from the line, without the line number
+        while IFS= read -r year_match; do
+            if [ -n "$year_match" ] && check_year_range "$year_match"; then
+                year_valid=true
+                break
+            fi
+        done < <(echo "${copyright_line#*:}" | grep -oE '[0-9]{4}(-[0-9]{4})?')
+
+        if [ "$year_valid" != true ]; then
+            echo "⚠️ $file:${copyright_line%%:*} does not include copyright for year $CURRENT_YEAR"
+            result=1
+        fi
+    done <<< "$copyright_lines"
+
+    return $result
 }
 
 # Get list of staged files (added, copied, modified, renamed)
 # Use git diff --cached to get only staged changes
 while IFS= read -r -d '' file; do
-    # Skip deleted files
-    if git diff --cached --name-status | grep -q "^D.*$file$"; then
-        continue
-    fi
-
     if ! validate_copyright "$file"; then
         EXIT_CODE=1
     fi

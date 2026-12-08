@@ -2015,7 +2015,17 @@ int emv_format_n_get_string(const uint8_t* buf, size_t buf_len, char* str, size_
 	int r;
 	uint32_t value;
 
+	if (!buf || !buf_len || !str || !str_len) {
+		return -1;
+	}
+
 	r = emv_format_n_to_uint(buf, buf_len, &value);
+	if (r < 0) {
+		// Value exceeds 32-bit
+		strncpy(str, "32-bit overflow", str_len);
+		str[str_len - 1] = 0;
+		return 0;
+	}
 	if (r) {
 		return r;
 	}
@@ -2049,16 +2059,16 @@ static int emv_uint_to_str(uint32_t value, char* str, size_t str_len)
 		c = '0' + digit;
 
 		if (digit != 0 || found_first_digit) {
+			if (str_len < 2) {
+				// No space left for digit and NULL termination
+				*str = 0;
+				return -3;
+			}
+
 			*str = c;
 			++str;
 			--str_len;
 			found_first_digit = true;
-		}
-
-		if (str_len == 0) {
-			// No space left to NULL terminate
-			str[0] = 0;
-			return -3;
 		}
 
 		value %= divider;
@@ -2447,6 +2457,11 @@ static void emv_str_list_init(struct str_itr_t* itr, char* buf, size_t len)
 {
 	itr->ptr = buf;
 	itr->len = len;
+
+	if (buf && len) {
+		// NULL terminate empty string list
+		buf[0] = 0;
+	}
 }
 
 ATTRIBUTE_FORMAT_PRINTF(2, 3)
@@ -6922,7 +6937,6 @@ int emv_mastercard_third_party_data_get_string_list(
 	char country_str[128];
 	uint16_t unique_id;
 	bool is_product_extension = false;
-	size_t tpd_len_min;
 	size_t remaining_len;
 
 	if (!tpd || !tpd_len) {
@@ -6977,8 +6991,18 @@ int emv_mastercard_third_party_data_get_string_list(
 		char device_type[3];
 		const char* device_type_str;
 
-		memcpy(device_type, tpd_ptr, 2);
-		device_type[2] = 0; // NULL terminate
+		// Verify Device Type length
+		if (tpd_len < 6) {
+			emv_str_list_add(&itr, "Invalid Device Type length");
+			return 1;
+		}
+
+		// Extract Device Type
+		r = emv_format_an_get_string(tpd_ptr, 2, device_type, sizeof(device_type));
+		if (r) {
+			emv_str_list_add(&itr, "Invalid Device Type");
+			return 1;
+		}
 
 		// Lookup Device Type string
 		device_type_str = emv_mastercard_device_type_get_string(device_type);
@@ -6989,17 +7013,12 @@ int emv_mastercard_third_party_data_get_string_list(
 		}
 
 		// If Device Type is present, minimum field length is 7
-		tpd_len_min = 7;
+		if (tpd_len < 7) {
+			emv_str_list_add(&itr, "Invalid Proprietary Data length");
+			return 1;
+		}
 
 		tpd_ptr += 2;
-	} else {
-		// If Device Type is absent, minimum field length is 5
-		tpd_len_min = 5;
-	}
-
-	if (tpd_len < tpd_len_min) {
-		// Invalid Mastercard Third Party Data (field 9F6E) length
-		return 1;
 	}
 	remaining_len = tpd_len - (tpd_ptr - tpd);
 
@@ -7127,7 +7146,6 @@ int emv_visa_card_auth_data_get_string_list(
 {
 	int r;
 	struct str_itr_t itr;
-	char ctq_str[2048];
 
 	if (!card_auth_data || !card_auth_data_len) {
 		return -1;
@@ -7160,6 +7178,9 @@ int emv_visa_card_auth_data_get_string_list(
 	// See EMV Contactless Book C-3 v2.11, Annex A.2
 	// See Visa Contactless Payment Specification (VCPS) Supplemental Requirements, version 2.2, January 2016, Annex D
 	if (card_auth_data_len >= 7) {
+		char ctq_str[2048];
+
+		ctq_str[0] = 0;
 		r = emv_ctq_get_string_list(
 			&card_auth_data[5],
 			2,
@@ -7171,7 +7192,8 @@ int emv_visa_card_auth_data_get_string_list(
 		}
 
 		// Append CTQ strings to output
-		if (ctq_str[0]) {
+		if (ctq_str[0] && strlen(ctq_str) > 1) {
+			ctq_str[strlen(ctq_str) - 1] = 0; // Remove trailing newline
 			emv_str_list_add(&itr, "%s", ctq_str);
 		}
 	}

@@ -2,7 +2,7 @@
  * @file iso8859_simple.c
  * @brief Simple ISO/IEC 8859-1 implementation
  *
- * Copyright 2024 Leon Lynch
+ * Copyright 2024, 2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -24,7 +24,7 @@
 bool iso8859_is_supported(unsigned int codepage)
 {
 	if (codepage != 1) {
-		// Only ISO 8859 code pages 1 is supported
+		// Only ISO 8859 code page 1 is supported
 		return false;
 	}
 
@@ -60,12 +60,13 @@ int iso8859_to_utf8(
 
 		// Ensure that at least 2 output bytes are available
 		if (utf8_len - utf8_idx < 2) {
-			// Unsufficient space left in output buffer
+			// Insufficient space left in output buffer
 			break;
 		}
 
 		if (iso8859[i] < 0x20 || (iso8859[i] > 0x7E && iso8859[i] < 0xA0)) {
 			// Reject non-printable characters
+			utf8[utf8_idx] = 0;
 			return 2;
 		}
 
@@ -73,6 +74,12 @@ int iso8859_to_utf8(
 			// Copy common character set verbatim to UTF-8
 			utf8[utf8_idx++] = iso8859[i];
 		} else {
+			// Ensure that at least 3 output bytes are available
+			if (utf8_len - utf8_idx < 3) {
+				// Insufficient space left in output buffer
+				break;
+			}
+
 			// Encode higher non-control characters
 			utf8[utf8_idx++] = 0xC0 | (iso8859[i] >> 6);
 			utf8[utf8_idx++] = 0x80 | (iso8859[i] & 0x3F);

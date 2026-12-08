@@ -380,6 +380,7 @@ static int print_ber_buf_internal(
 	}
 
 	while ((r = iso8825_ber_itr_next(&itr, &tlv)) > 0) {
+		size_t field_len = r;
 
 		for (unsigned int i = 0; i < depth; ++i) {
 			printf("%s", prefix ? prefix : "");
@@ -388,9 +389,12 @@ static int print_ber_buf_internal(
 		printf("%02X : [%u]", tlv.tag, tlv.length);
 
 		if (iso8825_ber_is_constructed(&tlv)) {
+			size_t header_len = tlv.value - ((const uint8_t*)ptr + valid_bytes);
+			size_t eoc_len = field_len - header_len - tlv.length;
+
 			// If the field is constructed, only consider the tag and length
 			// to be valid until the value has been parsed
-			valid_bytes += (r - tlv.length);
+			valid_bytes += header_len;
 
 			printf("\n");
 			r = print_ber_buf_internal(
@@ -412,10 +416,13 @@ static int print_ber_buf_internal(
 				return valid_bytes;
 			}
 
+			// Consider end-of-content octets, if any, to be valid
+			valid_bytes += eoc_len;
+
 		} else {
 			// If the field is not constructed, consider all of the bytes to
 			// be valid BER encoded data
-			valid_bytes += r;
+			valid_bytes += field_len;
 
 			for (size_t i = 0; i < tlv.length; ++i) {
 				printf(" %02X", tlv.value[i]);
@@ -579,6 +586,7 @@ static int print_emv_buf_internal(
 	}
 
 	while ((r = iso8825_ber_itr_next(&itr, &tlv)) > 0) {
+		size_t field_len = r;
 
 		struct emv_tlv_t emv_tlv;
 		struct emv_tlv_info_t info;
@@ -608,12 +616,14 @@ static int print_emv_buf_internal(
 		}
 
 		if (iso8825_ber_is_constructed(&tlv)) {
+			size_t header_len = tlv.value - ((const uint8_t*)ptr + valid_bytes);
+			size_t eoc_len = field_len - header_len - tlv.length;
 			unsigned int nested_offset;
 			unsigned int nested_bytes;
 
 			// If the field is constructed, only consider the tag and length
 			// to be valid until the value has been parsed
-			valid_bytes += (r - tlv.length);
+			valid_bytes += header_len;
 
 			// Attempt to decode field as ASN.1 object
 			r = iso8825_ber_asn1_object_decode(&tlv, NULL);
@@ -647,10 +657,13 @@ static int print_emv_buf_internal(
 				return valid_bytes;
 			}
 
+			// Consider end-of-content octets, if any, to be valid
+			valid_bytes += eoc_len;
+
 		} else {
 			// If the field is not constructed, consider all of the bytes to
 			// be valid BER encoded data
-			valid_bytes += r;
+			valid_bytes += field_len;
 
 			// Print value bytes
 			print_ber_value(tlv.value, tlv.length);

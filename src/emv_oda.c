@@ -713,7 +713,7 @@ int emv_oda_apply_dda(struct emv_ctx_t* ctx)
 	if (r) {
 		emv_debug_trace_msg("emv_tlv_sources_init_from_ctx() failed; r=%d", r);
 		emv_debug_error("Failed to build DDOL sources");
-		return EMV_ERROR_INTERNAL;
+		return EMV_ODA_ERROR_INTERNAL;
 	}
 
 	// Build DDOL data

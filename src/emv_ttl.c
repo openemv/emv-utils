@@ -42,8 +42,10 @@ int emv_ttl_trx(
 
 	// C-TPDU header: CLA INS P1 P2 P3
 	uint8_t c_tpdu_header[5];
-	// C-TPDU data: found after P3; NULL if absent
+	// C-TPDU data: remaining data bytes to transmit; NULL if absent
 	const void* c_tpdu_data = NULL;
+	// C-TPDU data length: number of remaining data bytes to transmit
+	size_t c_tpdu_data_len = 0;
 
 	// Next buffer to transmit
 	const void* tx_buf;
@@ -52,7 +54,7 @@ int emv_ttl_trx(
 	// Current position in R-APDU output
 	uint8_t* r_apdu_ptr = r_apdu;
 
-	if (!ctx || !c_apdu || !c_apdu_len || !r_apdu || !r_apdu_len || !*r_apdu_len || !sw1sw2) {
+	if (!ctx || !c_apdu || !c_apdu_len || !r_apdu || !r_apdu_len || *r_apdu_len < 2 || !sw1sw2) {
 		return -1;
 	}
 
@@ -81,6 +83,16 @@ int emv_ttl_trx(
 			return -2;
 	}
 
+	// Cache C-TPDU header for use by INS and Le processing
+	if (apdu_case == ISO7816_APDU_CASE_1) {
+		// Build case 1 C-TPDU header
+		memcpy(c_tpdu_header, c_apdu, 4);
+		c_tpdu_header[4] = 0; // P3 = 0
+	} else {
+		// Build case 2S/3S/4S C-TPDU header
+		memcpy(c_tpdu_header, c_apdu, 5);
+	}
+
 	if (ctx->cardreader.mode == EMV_CARDREADER_MODE_APDU) {
 		// For APDU mode, transmit C-APDU as-is
 		tx_buf = c_apdu;
@@ -89,20 +101,12 @@ int emv_ttl_trx(
 	} else if (ctx->cardreader.mode == EMV_CARDREADER_MODE_TPDU) {
 		// For TPDU mode, transmit C-TPDU header and wait for procedure byte
 
-		if (apdu_case == ISO7816_APDU_CASE_1) {
-			// Build case 1 C-TPDU header
-			memcpy(c_tpdu_header, c_apdu, 4);
-			c_tpdu_header[4] = 0; // P3 = 0
-		} else {
-			// Build case 2S/3S/4S C-TPDU header
-			memcpy(c_tpdu_header, c_apdu, 5);
-		}
-
 		if (apdu_case == ISO7816_APDU_CASE_3S ||
 			apdu_case == ISO7816_APDU_CASE_4S
 		) {
 			// Locate C-TPDU data
 			c_tpdu_data = c_apdu + 5;
+			c_tpdu_data_len = c_tpdu_header[4]; // Lc
 		}
 
 		tx_buf = c_tpdu_header;
@@ -119,7 +123,7 @@ int emv_ttl_trx(
 	do {
 		int r;
 		uint8_t INS;
-		uint8_t rx_buf[EMV_RAPDU_MAX];
+		uint8_t rx_buf[1 + EMV_RAPDU_MAX]; // R-TPDU: INS + Data + SW1-SW2
 		size_t rx_len = sizeof(rx_buf);
 		uint8_t SW1;
 		uint8_t SW2;
@@ -140,15 +144,15 @@ int emv_ttl_trx(
 
 		emv_debug_rtpdu(rx_buf, rx_len);
 
-		// Store INS of most recent tx for later use
-		INS = *((uint8_t*)(tx_buf + 1));
+		// Store INS of most recent command for later use
+		INS = c_tpdu_header[1];
 
 		// Extract SW1-SW2 status bytes
 		if (rx_len > 1) {
-			SW1 = *((uint8_t*)(rx_buf + rx_len - 2));
-			SW2 = *((uint8_t*)(rx_buf + rx_len - 1));
+			SW1 = rx_buf[rx_len - 2];
+			SW2 = rx_buf[rx_len - 1];
 		} else {
-			SW1 = *((uint8_t*)rx_buf);
+			SW1 = rx_buf[0];
 			SW2 = 0xFF;
 		}
 
@@ -178,7 +182,7 @@ int emv_ttl_trx(
 		// See ISO 7816-3:2006, 10.3.3
 		// See EMV Contact Interface Specification v1.0, 9.2.2.3.1, table 25
 		if (rx_len == 1) {
-			uint8_t procedure_byte = *((uint8_t*)rx_buf);
+			uint8_t procedure_byte = rx_buf[0];
 
 			// Wait for another procedure byte
 			if (procedure_byte == 0x60) {
@@ -191,7 +195,7 @@ int emv_ttl_trx(
 
 			// ACK: Send remaining data bytes
 			if (procedure_byte == INS) {
-				if (!c_tpdu_data) {
+				if (!c_tpdu_data_len) {
 					// Unexpected procedure byte if no data available
 					memcpy(r_apdu, rx_buf, rx_len);
 					*r_apdu_len = rx_len;
@@ -199,17 +203,17 @@ int emv_ttl_trx(
 				}
 
 				tx_buf = c_tpdu_data;
-				tx_buf_len = c_tpdu_header[4]; // Next transmit length is Lc
+				tx_buf_len = c_tpdu_data_len;
 
 				// No more data available
-				c_tpdu_data = NULL;
+				c_tpdu_data_len = 0;
 
 				continue;
 			}
 
-			// ACK: Send next byte
+			// ACK: Send next data byte
 			if (procedure_byte == (INS ^ 0xFF)) {
-				if (!c_tpdu_data) {
+				if (!c_tpdu_data_len) {
 					// Unexpected procedure byte if no data available
 					memcpy(r_apdu, rx_buf, rx_len);
 					*r_apdu_len = rx_len;
@@ -219,26 +223,7 @@ int emv_ttl_trx(
 				tx_buf = c_tpdu_data;
 				tx_buf_len = 1;
 				++c_tpdu_data;
-
-				// Case 3: CLA INS P1 P2 Lc [Data(Lc)]
-				// If c_tpdu_data is at the end of [Data(Lc)],
-				// no more data is available
-				if (apdu_case == ISO7816_APDU_CASE_3S &&
-					c_tpdu_data - c_apdu >= c_apdu_len
-				) {
-					// No more data available
-					c_tpdu_data = NULL;
-				}
-
-				// Case 4: CLA INS P1 P2 Lc [Data(Lc)] Le
-				// If c_tpdu_data is at the end of [Data(Lc)],
-				// no more data is available
-				if (apdu_case == ISO7816_APDU_CASE_4S &&
-					c_tpdu_data - c_apdu >= c_apdu_len - 1
-				) {
-					// No more data available
-					c_tpdu_data = NULL;
-				}
+				--c_tpdu_data_len;
 
 				continue;
 			}
@@ -282,9 +267,22 @@ int emv_ttl_trx(
 					return 8;
 				}
 
-				// Update Le for next transmission
-				tx_update_le = true;
-				break;
+				// Update Le for next transmission if the initial command is
+				// APDU case 2 or the most recent command is GET RESPONSE (also
+				// case 2)
+				// See ISO 7816-3:2006, 12.2.3, case 2S.3
+				if (apdu_case == ISO7816_APDU_CASE_2S ||
+					INS == 0xC0
+				) {
+					tx_update_le = true;
+					break;
+				}
+
+				// For APDU case 4, status 6CXX before GET RESPONSE indicates
+				// that the process is aborted
+				// See ISO 7816-3:2006, 12.2.5, case 4S.1
+
+				// Intentional fallthrough to default processing
 
 			default:
 				// Terminal Application Layer (TAL) should receive the SW1-SW2
@@ -321,7 +319,7 @@ int emv_ttl_trx(
 			}
 
 			// Verify leading INS byte in R-TPDU
-			if (memcmp(rx_buf, &INS, 1) != 0) {
+			if (rx_buf[0] != INS) {
 				// R-TPDU data response should have leading INS byte
 				return 10;
 			}
@@ -401,7 +399,6 @@ int emv_ttl_trx(
 		if (tx_update_le) {
 			// Update Le for next transmission
 			// See EMV Contact Interface Specification v1.0, 9.2.2.3.1, table 25
-			memcpy(c_tpdu_header, tx_buf, 4);
 			c_tpdu_header[4] = SW2; // P3 = Le
 			tx_buf = c_tpdu_header;
 			tx_buf_len = sizeof(c_tpdu_header);

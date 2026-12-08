@@ -20,12 +20,14 @@
  */
 
 #include "emv_tlv.h"
+#include "emv_utils_config.h"
 #include "iso8825_ber.h"
 #include "emv.h"
 #include "emv_tags.h"
 #include "emv_app.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdlib.h> // For malloc() and free()
 #include <string.h>
 #include <assert.h>
@@ -560,7 +562,12 @@ const struct emv_tlv_t* emv_tlv_sources_itr_find_next_const(
 	return NULL;
 }
 
-int emv_tlv_parse(const void* ptr, size_t len, struct emv_tlv_list_t* list)
+static int emv_tlv_parse_internal(
+	const void* ptr,
+	size_t len,
+	unsigned int max_depth,
+	struct emv_tlv_list_t* list
+)
 {
 	int r;
 	struct iso8825_ber_itr_t itr;
@@ -573,8 +580,13 @@ int emv_tlv_parse(const void* ptr, size_t len, struct emv_tlv_list_t* list)
 
 	while ((r = iso8825_ber_itr_next(&itr, &tlv)) > 0) {
 		if (iso8825_ber_is_constructed(&tlv)) {
+			if (!max_depth) {
+				// Maximum nesting depth exceeded
+				return 2;
+			}
+
 			// Recurse into constructed/template field but omit it from the list
-			r = emv_tlv_parse(tlv.value, tlv.length, list);
+			r = emv_tlv_parse_internal(tlv.value, tlv.length, max_depth - 1, list);
 			if (r) {
 				return r;
 			}
@@ -592,6 +604,11 @@ int emv_tlv_parse(const void* ptr, size_t len, struct emv_tlv_list_t* list)
 	}
 
 	return 0;
+}
+
+int emv_tlv_parse(const void* ptr, size_t len, struct emv_tlv_list_t* list)
+{
+	return emv_tlv_parse_internal(ptr, len, EMV_UTILS_MAX_BER_DEPTH, list);
 }
 
 int emv_tlv_list_compute_encoded_length(
@@ -1170,6 +1187,10 @@ int emv_format_n_to_uint(const uint8_t* buf, size_t buf_len, uint32_t* value)
 			return 1;
 		}
 		// Shift decimal digit into output value
+		if (*value > (UINT32_MAX - digit) / 10) {
+			// Value will exceed 32-bit maximum
+			return -2;
+		}
 		*value = (*value * 10) + digit;
 
 		// Extract least significant nibble
@@ -1179,6 +1200,10 @@ int emv_format_n_to_uint(const uint8_t* buf, size_t buf_len, uint32_t* value)
 			return 2;
 		}
 		// Shift decimal digit into output value
+		if (*value > (UINT32_MAX - digit) / 10) {
+			// Value will exceed 32-bit maximum
+			return -2;
+		}
 		*value = (*value * 10) + digit;
 	}
 

@@ -514,11 +514,12 @@ int pcsc_reader_get_property(
 	tlv = reader->features.properties;
 	tlv_len = reader->features.properties_len;
 	while (tlv_len >= 2) { // 1-byte tag and 1-byte length
+		if (tlv[1] > tlv_len - 2) {
+			*value_len = 0;
+			return -2;
+		}
+
 		if (tlv[0] == property) {
-			if (tlv[1] > tlv_len - 2) {
-				*value_len = 0;
-				return -2;
-			}
 			if (tlv[1] > *value_len) {
 				*value_len = 0;
 				return -3;

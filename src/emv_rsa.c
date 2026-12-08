@@ -2,7 +2,7 @@
  * @file emv_rsa.c
  * @brief EMV RSA helper functions
  *
- * Copyright 2025 Leon Lynch
+ * Copyright 2025-2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -365,8 +365,10 @@ int emv_rsa_retrieve_ssad(
 
 	// Ensure that key and signature sizes match
 	// See EMV 4.4 Book 2, 5.4, step 1
+	// See EMV 4.4 Book 2, 5.4, table 7
 	if (issuer_pkey->modulus_len != ssad_len ||
-		issuer_pkey->modulus_len > sizeof(decrypted_ssad)
+		issuer_pkey->modulus_len > sizeof(decrypted_ssad) ||
+		issuer_pkey->modulus_len < ssad_meta_len + ssad_hash_len + 1
 	) {
 		// Unsuitable issuer public key modulus length
 		return -2;
@@ -782,8 +784,10 @@ int emv_rsa_retrieve_sdad(
 	// Ensure that key and signature sizes match
 	// See EMV 4.4 Book 2, 6.5.2, step 1
 	// See EMV 4.4 Book 2, 6.6.2, step 1
+	// See EMV 4.4 Book 2, 6.5.2, table 17
 	if (icc_pkey->modulus_len != sdad_len ||
-		icc_pkey->modulus_len > sizeof(decrypted_sdad)
+		icc_pkey->modulus_len > sizeof(decrypted_sdad) ||
+		icc_pkey->modulus_len < sdad_meta_len + sdad_hash_len + 1
 	) {
 		// Unsuitable ICC public key modulus length
 		return -2;
@@ -819,6 +823,7 @@ int emv_rsa_retrieve_sdad(
 		// Step 4
 		decrypted_sdad.format != EMV_RSA_FORMAT_SDAD ||
 		// Sanity check
+		decrypted_sdad.icc_dynamic_data_len > sdad_dynamic_len ||
 		decrypted_sdad.icc_dynamic_data_len > 1 + 8 + 1 + 8 + 20 ||
 		(decrypted_sdad.icc_dynamic_data_len > 0 && decrypted_sdad.body[0] > 8)
 	) {

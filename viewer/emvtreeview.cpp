@@ -32,6 +32,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QTreeWidgetItemIterator>
 
+#include <cstdint>
 #include <cctype>
 
 class EmvTreeItemButton : public QPushButton
@@ -159,11 +160,14 @@ static bool parseData(
 		);
 
 		if (iso8825_ber_is_constructed(&tlv)) {
+			unsigned int headerLength = tlv.value - (static_cast<const std::uint8_t*>(ptr) + validBytes);
+			unsigned int eocLength = fieldLength - headerLength - tlv.length;
+
 			// If the field is constructed, only consider the tag and length
 			// to be valid until the value has been parsed. The fields inside
 			// the value will be added when they are parsed.
-			validBytes += (fieldLength - tlv.length);
-			*totalValidBytes += (fieldLength - tlv.length);
+			validBytes += headerLength;
+			*totalValidBytes += headerLength;
 
 			// Recursively parse constructed fields
 			bool valid;
@@ -185,6 +189,10 @@ static bool parseData(
 				return false;
 			}
 			validBytes += tlv.length;
+
+			// Consider end-of-content octets, if any, to be valid
+			validBytes += eocLength;
+			*totalValidBytes += eocLength;
 
 			// Attempt to decode field as ASN.1 object
 			r = iso8825_ber_asn1_object_decode(&tlv, NULL);

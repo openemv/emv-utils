@@ -82,11 +82,150 @@ int iso8825_ber_tag_decode(const void* ptr, size_t len, unsigned int* tag)
 	return offset;
 }
 
+static int iso8825_ber_len_decode(const void* ptr, size_t len, unsigned int* length)
+{
+	const uint8_t* buf = ptr;
+	size_t offset = 0;
+
+	if (!ptr || !length) {
+		return -1;
+	}
+	if (!len) {
+		// End of encoded data
+		return 0;
+	}
+
+	if (buf[offset] == ISO8825_BER_LEN_INDEFINITE_FORM) {
+		// Indefinite form is not supported by this function
+		return -2;
+	}
+
+	if (buf[offset] & ISO8825_BER_LEN_LONG_FORM) {
+		// Long length form
+		// See ISO 8825-1:2021, 8.1.3.5
+
+		// Remaining bits indicate number of length octets
+		size_t octet_count = buf[offset] & ISO8825_BER_LEN_LONG_FORM_COUNT_MASK;
+		++offset;
+
+		if (octet_count > sizeof(*length)) {
+			// Decoded length field size is too small for long length
+			// form octets
+			return -14;
+		}
+
+		// Validate length octet count
+		if (offset + octet_count > len) {
+			return -15;
+		}
+
+		// Shift length octets into length field
+		*length = 0;
+		for (size_t i = 0; i < octet_count; ++i) {
+			// Each subsequent octet is the next 8 bits of the length value
+			// See ISO 8825-1:2021, 8.1.3.5
+			*length <<= 8;
+			*length |= buf[offset];
+			++offset;
+		}
+	} else {
+		// Short length form
+		// Remaining bits indicate number of content octets
+		// See ISO 8825-1:2021, 8.1.3.4
+		*length = buf[offset];
+		++offset;
+	}
+
+	return offset;
+}
+
+static int iso8825_ber_eoc_find(const void* ptr, size_t len, unsigned int* content_len)
+{
+	int r;
+	const uint8_t* buf = ptr;
+	size_t offset = 0;
+	size_t nesting = 0;
+
+	// BER decode content octets to find end-of-content without recursion by
+	// counting the nested indefinite length form fields
+	do {
+		size_t inner_offset = offset;
+		unsigned int inner_tag;
+		unsigned int inner_length;
+
+		r = iso8825_ber_tag_decode(buf + inner_offset, len - inner_offset, &inner_tag);
+		if (r < 0) {
+			// Error while decoding inner TLV
+			return -7;
+		}
+		if (r == 0) {
+			// Unexpected end-of-data before end-of-content
+			return -8;
+		}
+		inner_offset += r;
+
+		if (inner_offset >= len) {
+			// Not enough bytes remaining for inner TLV length octets
+			return -9;
+		}
+
+		// Check for end-of-content which must be two zero octets
+		// See ISO 8825-1:2021, 8.1.5
+		if (inner_tag == ASN1_EOC) {
+			if (buf[inner_offset] != 0x00) {
+				// Invalid end-of-content
+				return -10;
+			}
+
+			if (!nesting) {
+				// Exclude end-of-content from length
+				*content_len = offset;
+				return 0;
+			}
+
+			// Step over the end-of-content of the inner TLV
+			--nesting;
+			offset = inner_offset + 1;
+			continue;
+		}
+
+		if (buf[inner_offset] == ISO8825_BER_LEN_INDEFINITE_FORM) {
+			// Ensure that this is a constructed type
+			if ((buf[offset] & ISO8825_BER_CONSTRUCTED) == 0) {
+				// Inner TLV with indefinite length form is not constructed
+				return -11;
+			}
+
+			// Step into the content of the inner TLV
+			++nesting;
+			offset = inner_offset + 1;
+			continue;
+		}
+
+		r = iso8825_ber_len_decode(buf + inner_offset, len - inner_offset, &inner_length);
+		if (r <= 0) {
+			// Error while decoding inner TLV
+			return -12;
+		}
+		inner_offset += r;
+
+		// Validate inner TLV length
+		if (inner_length > len - inner_offset) {
+			// Error while decoding inner TLV
+			return -13;
+		}
+
+		// Skip the content of the inner TLV
+		offset = inner_offset + inner_length;
+	} while (true);
+}
+
 int iso8825_ber_decode(const void* ptr, size_t len, struct iso8825_tlv_t* tlv)
 {
 	int r;
 	const uint8_t* buf = ptr;
 	size_t offset = 0;
+	size_t eoc_len = 0;
 
 	if (!ptr || !tlv) {
 		return -1;
@@ -120,83 +259,38 @@ int iso8825_ber_decode(const void* ptr, size_t len, struct iso8825_tlv_t* tlv)
 		// Indefinite length form
 		// See ISO 8825-1:2021, 8.1.3.6
 		++offset;
-		tlv->length = 0;
-		tlv->value = &buf[offset];
 
 		// Ensure that this is a constructed type
 		if ((buf[0] & ISO8825_BER_CONSTRUCTED) == 0) {
 			return -6;
 		}
 
-		// BER decode content octets to find end-of-content
-		do {
-			struct iso8825_tlv_t inner_tlv;
-
-			r = iso8825_ber_decode(tlv->value + tlv->length, len - offset - tlv->length, &inner_tlv);
-			if (r < 0) {
-				// Error while decoding inner TLV
-				return -7;
-			}
-			if (r == 0) {
-				// Unexpected end-of-data before end-of-content
-				return -8;
-			}
-
-			// Check for end-of-content but intentionally ignore length
-			// See ISO 8825-1:2021, 8.1.5
-			if (inner_tlv.tag == ASN1_EOC) {
-				break;
-			}
-
-			// Add consumed bytes to length
-			// Exclude end-of-content from length
-			tlv->length += r;
-		} while (true);
-
-	} else if (buf[offset] & ISO8825_BER_LEN_LONG_FORM) {
-		// Long length form
-		// See ISO 8825-1:2021, 8.1.3.5
-
-		// Remaining bits indicate number of length octets
-		size_t octet_count = buf[offset] & ISO8825_BER_LEN_LONG_FORM_COUNT_MASK;
-		++offset;
-
-		if (octet_count > sizeof(tlv->length)) {
-			// Decoded length field size is too small for long length
-			// form octets
-			return -9;
+		r = iso8825_ber_eoc_find(buf + offset, len - offset, &tlv->length);
+		if (r) {
+			return r;
 		}
 
-		// Validate length octet count
-		if (offset + octet_count > len) {
-			return -10;
-		}
+		// End-of-content octets are part of the encoding, not the content
+		// See ISO 8825-1:2021, 8.1.5
+		eoc_len = 2;
 
-		// Shift length octets into length field
-		tlv->length = 0;
-		for (size_t i = 0; i < octet_count; ++i) {
-			// Each subsequent octet is the next 8 bits of the length value
-			// See ISO 8825-1:2021, 8.1.3.5
-			tlv->length <<= 8;
-			tlv->length |= buf[offset];
-			++offset;
-		}
 	} else {
-		// Short length form
-		// Remaining bits indicate number of content octets
-		// See ISO 8825-1:2021, 8.1.3.4
-		tlv->length = buf[offset];
-		++offset;
+		// Definite length form
+		r = iso8825_ber_len_decode(buf + offset, len - offset, &tlv->length);
+		if (r < 0) {
+			return r;
+		}
+		offset += r;
 	}
 
 	// Validate tag length
-	if (offset + tlv->length > len) {
-		return -11;
+	if (tlv->length > len - offset) {
+		return -16;
 	}
 
-	// Consume content
+	// Consume encoded data
 	tlv->value = &buf[offset];
-	offset += tlv->length;
+	offset += tlv->length + eoc_len;
 
 	// Capture class and primitive/constructed bits as flags
 	tlv->flags = buf[0] & (ISO8825_BER_CLASS_MASK | ISO8825_BER_CONSTRUCTED);
@@ -547,20 +641,28 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 	}
 	memset(oid, 0, sizeof(*oid));
 
-	if (len >= sizeof(oid->value)) {
+	// Assume a maximum of 5 octets per OID subidentifier and that the first
+	// subidentifier is derived from the first two object identifier components
+	if (len > (sizeof(oid->value) / sizeof(oid->value[0]) - 1) * 5) {
 		// OID too long
 		return -2;
 	}
 
 	// See ISO 8825-1:2021, 8.19
-	while (len && oid->length < sizeof(oid->value)) {
+	while (len && oid->length < sizeof(oid->value) / sizeof(oid->value[0])) {
 		uint32_t subid = 0;
+		bool last_octet = false;
 
 		// Decode multibyte subidentifier
 		while (len) {
 			// Determine whether it is the last octet of the subidentifier
 			// See ISO 8825-1:2021, 8.19.2
-			bool last_octet = !(*buf & 0x80);
+			last_octet = !(*buf & 0x80);
+
+			if ((subid >> 25) != 0) { // Fewer than 7 of 32 bits left
+				// Subidentifier too large
+				return -3;
+			}
 
 			// Extract the next 7 bits of the subidentifier
 			// See ISO 8825-1:2021, 8.19.2
@@ -571,6 +673,11 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 
 			if (last_octet)
 				break;
+		}
+
+		if (!last_octet) {
+			// Last octet of subidentifier is missing
+			return -4;
 		}
 
 		// Store subidentifier
@@ -599,7 +706,7 @@ int iso8825_ber_oid_decode(const void* ptr, size_t len, struct iso8825_oid_t* oi
 	// Confirm that entire OID was decoded
 	if (len) {
 		// OID too long
-		return -3;
+		return -5;
 	}
 
 	return 0;
@@ -616,26 +723,45 @@ int iso8825_ber_oid_encode(const struct iso8825_oid_t* oid, void* ptr, size_t* l
 	remaining_len = *len;
 	*len = 0;
 
-	if (oid->length < 2) {
+	if (oid->length < 2 ||
+		oid->length > sizeof(oid->value) / sizeof(oid->value[0])
+	) {
 		return -2;
 	}
 
-	if (remaining_len < oid->length) {
+	// Each subidentifier requires at least one octet and the first
+	// subidentifier is derived from the first two object identifier
+	// components
+	if (remaining_len < oid->length - 1) {
 		// OID too long for output buffer
 		return -3;
 	}
 
-	// First subidentifier is derived from the first two object identifier
-	// components
+	// Validate first two object identifier components
 	// See ISO 8825-1:2021, 8.19.4
-	buf[0] = oid->value[0] * 40 + oid->value[1];
-	++*len;
-	--remaining_len;
+	if (oid->value[0] > ASN1_OID_JOINT ||
+		(oid->value[0] < ASN1_OID_JOINT && oid->value[1] >= 40) ||
+		oid->value[1] > UINT32_MAX - (40 * 2)
+	) {
+		return -4;
+	}
 
-	// Encode remaining subidentifiers
-	// See ISO 8825-1:2021, 8.19.5
-	for (unsigned int i = 2; i < oid->length; ++i) {
-		uint32_t subid = oid->value[i];
+	// Encode object identifier components
+	// See ISO 8825-1:2021, 8.19
+	for (unsigned int i = 1; i < oid->length; ++i) {
+		uint32_t subid;
+
+		// Pack object identifier components as subidentifiers
+		if (i == 1) {
+			// First subidentifier is derived from the first two object
+			// identifier components
+			// See ISO 8825-1:2021, 8.19.4
+			subid = oid->value[0] * 40 + oid->value[1];
+		} else {
+			// Remaining subidentifiers
+			// See ISO 8825-1:2021, 8.19.5
+			subid = oid->value[i];
+		}
 
 		// Find encoded octet length of subidentifier (assume 32-bit)
 		unsigned int subid_octets = 5;
@@ -652,7 +778,7 @@ int iso8825_ber_oid_encode(const struct iso8825_oid_t* oid, void* ptr, size_t* l
 
 		if (subid_octets > remaining_len) {
 			// Not enough space in output buffer
-			return -4;
+			return -5;
 		}
 
 		// Encode multibyte subidentifier
@@ -684,20 +810,27 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 	}
 	memset(rel_oid, 0, sizeof(*rel_oid));
 
-	if (len > sizeof(rel_oid->value)) {
+	// Assume a maximum of 5 octets per RELATIVE-OID subidentifier
+	if (len > sizeof(rel_oid->value) / sizeof(rel_oid->value[0]) * 5) {
 		// RELATIVE-OID too long
 		return -2;
 	}
 
 	// See ISO 8825-1:2021, 8.20
-	while (len && rel_oid->length < sizeof(rel_oid->value)) {
+	while (len && rel_oid->length < sizeof(rel_oid->value) / sizeof(rel_oid->value[0])) {
 		uint32_t subid = 0;
+		bool last_octet = false;
 
 		// Decode multibyte subidentifier
 		while (len) {
 			// Determine whether it is the last octet of the subidentifier
 			// See ISO 8825-1:2021, 8.20.2
-			bool last_octet = !(*buf & 0x80);
+			last_octet = !(*buf & 0x80);
+
+			if ((subid >> 25) != 0) { // Fewer than 7 of 32 bits left
+				// Subidentifier too large
+				return -3;
+			}
 
 			// Extract the next 7 bits of the subidentifier
 			// See ISO 8825-1:2021, 8.20.2
@@ -710,6 +843,11 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 				break;
 		}
 
+		if (!last_octet) {
+			// Last octet of subidentifier is missing
+			return -4;
+		}
+
 		// Store subidentifier
 		rel_oid->value[rel_oid->length] = subid;
 		++rel_oid->length;
@@ -718,7 +856,7 @@ int iso8825_ber_rel_oid_decode(const void* ptr, size_t len, struct iso8825_rel_o
 	// Confirm that entire RELATIVE-OID was decoded
 	if (len) {
 		// RELATIVE-OID too long
-		return -3;
+		return -5;
 	}
 
 	return 0;
@@ -773,12 +911,12 @@ int iso8825_ber_asn1_object_decode(
 	offset = r;
 
 	// Decode second subfield
-	r = iso8825_ber_decode(tlv->value + r, tlv->length, &other_tlv);
+	r = iso8825_ber_decode(tlv->value + offset, tlv->length - offset, &other_tlv);
 	if (r < 0) {
 		// BER decoding error
 		return -4;
 	}
-	if (r > tlv->length) {
+	if (r > tlv->length - offset) {
 		// Unknown BER decoding anomaly
 		return -5;
 	}

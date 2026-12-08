@@ -2,7 +2,7 @@
  * @file iso7816_strings.c
  * @brief ISO/IEC 7816 string helper functions
  *
- * Copyright 2021-2022, 2024 Leon Lynch
+ * Copyright 2021-2022, 2024, 2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -418,8 +418,8 @@ const char* iso7816_capdu_get_string(
 	}
 	str[0] = 0; // NULL terminate
 
-	if (str_len < 4) {
-		// C-APDU must be least 4 bytes
+	if (c_apdu_len < 4) {
+		// C-APDU must be at least 4 bytes
 		// See ISO 7816-4:2005, 5.1
 		return NULL;
 	}

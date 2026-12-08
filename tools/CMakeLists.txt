@@ -581,15 +581,16 @@ if(TARGET emv-decode AND BUILD_TESTING)
 	)
 
 	add_test(NAME emv_decode_9F6E_test3
-		COMMAND emv-decode --tlv 9F6E04238C0000
+		COMMAND emv-decode --tlv 9F6E09025080030002800100
 			--mcc-json ${MCC_JSON_BUILD_PATH}
 	)
 	string(CONCAT emv_decode_9F6E_test3_regex
-		"^9F6E \\| Form Factor Indicator \\(FFI\\) : \\[4\\] 23 8C 00 00[\r\n]"
-		"  - Consumer Payment Device Form Factor: Consumer mobile phone[\r\n]"
-		"  - Consumer Payment Device Features: Passcode Capable[\r\n]"
-		"  - Consumer Payment Device Features: Two-way Messaging[\r\n]"
-		"  - Consumer Payment Device Features: Cloud Based Payment Credentials[\r\n]"
+		"^9F6E \\| Third Party Data : \\[9\\] 02 50 80 03 00 02 80 01 00[\r\n]"
+		"  - Country: France[\r\n]"
+		"  - Unique Identifier: Mastercard Product Extension[\r\n]"
+		"  - Product Identifier: Transit[\r\n]"
+		"  - Transit: Deferred Authorization Not Supported[\r\n]"
+		"  - Concession Code: 01 - Senior Citizen, potentially eligible for senior citizen discounts[\r\n]"
 	)
 	set_tests_properties(emv_decode_9F6E_test3
 		PROPERTIES
@@ -597,10 +598,26 @@ if(TARGET emv-decode AND BUILD_TESTING)
 	)
 
 	add_test(NAME emv_decode_9F6E_test4
-		COMMAND emv-decode --tlv 9F6E049CD04003
+		COMMAND emv-decode --tlv 9F6E04238C0000
 			--mcc-json ${MCC_JSON_BUILD_PATH}
 	)
 	string(CONCAT emv_decode_9F6E_test4_regex
+		"^9F6E \\| Form Factor Indicator \\(FFI\\) : \\[4\\] 23 8C 00 00[\r\n]"
+		"  - Consumer Payment Device Form Factor: Consumer mobile phone[\r\n]"
+		"  - Consumer Payment Device Features: Passcode Capable[\r\n]"
+		"  - Consumer Payment Device Features: Two-way Messaging[\r\n]"
+		"  - Consumer Payment Device Features: Cloud Based Payment Credentials[\r\n]"
+	)
+	set_tests_properties(emv_decode_9F6E_test4
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_9F6E_test4_regex}
+	)
+
+	add_test(NAME emv_decode_9F6E_test5
+		COMMAND emv-decode --tlv 9F6E049CD04003
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_9F6E_test5_regex
 		"^9F6E \\| Enhanced Contactless Reader Capabilities : \\[4\\] 9C D0 40 03[\r\n]"
 		"  - Contact mode supported[\r\n]"
 		"  - Contactless EMV partial online mode supported[\r\n]"
@@ -612,9 +629,9 @@ if(TARGET emv-decode AND BUILD_TESTING)
 		"  - CVM Required[\r\n]"
 		"  - C-4 kernel version 2.7 or later[\r\n]"
 	)
-	set_tests_properties(emv_decode_9F6E_test4
+	set_tests_properties(emv_decode_9F6E_test5
 		PROPERTIES
-			PASS_REGULAR_EXPRESSION ${emv_decode_9F6E_test4_regex}
+			PASS_REGULAR_EXPRESSION ${emv_decode_9F6E_test5_regex}
 	)
 
 	add_test(NAME emv_decode_IAD_test1
@@ -1058,6 +1075,64 @@ if(TARGET emv-decode AND BUILD_TESTING)
 			PASS_REGULAR_EXPRESSION ${emv_decode_asn1_test3_regex}
 	)
 
+	# Test decoding of indefinite length form followed by definite length form
+	add_test(NAME emv_decode_indefinite_test1
+		COMMAND emv-decode --ber 3080020105000004010A
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test1_regex
+		"^30 : \\[3\\][\r\n]"
+		"  02 : \\[1\\] 05[\r\n]"
+		"04 : \\[1\\] 0A[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test1
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test1_regex}
+	)
+
+	add_test(NAME emv_decode_indefinite_test2
+		COMMAND emv-decode --tlv 3080020105000004010A
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test2_regex
+		"^30 \\| ASN\\.1 Sequence : \\[3\\][\r\n]"
+		"  02 \\| ASN\\.1 Integer : \\[1\\] 05 \\(5\\)[\r\n]"
+		"04 \\| ASN\\.1 Octet string : \\[1\\] 0A[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test2
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test2_regex}
+	)
+
+	# Test decoding of indefinite length form with invalid nested content
+	add_test(NAME emv_decode_indefinite_test3
+		COMMAND emv-decode --ber 308031030202050000
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test3_regex
+		"^30 : \\[5\\][\r\n]"
+		"  31 : \\[3\\][\r\n]"
+		"BER decoding error -16 at offset 4\\; remaining invalid data: 02 02 05 00 00[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test3
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test3_regex}
+	)
+
+	add_test(NAME emv_decode_indefinite_test4
+		COMMAND emv-decode --tlv 308031030202050000
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_indefinite_test4_regex
+		"^30 \\| ASN\\.1 Sequence : \\[5\\][\r\n]"
+		"  31 \\| ASN\\.1 Set : \\[3\\][\r\n]"
+		"BER decoding error -16 at offset 4\\; remaining invalid data: 02 02 05 00 00[\r\n]$"
+	)
+	set_tests_properties(emv_decode_indefinite_test4
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_indefinite_test4_regex}
+	)
+
 	# Test decoding of Offline Data Authentication fields with verbosity:
 	# - Issuer Public Key Certificate (field 90)
 	# - Signed Static Application Data (field 93)
@@ -1318,6 +1393,21 @@ if(TARGET emv-decode AND BUILD_TESTING)
 	set_tests_properties(emv_decode_9F69_test2
 		PROPERTIES
 			PASS_REGULAR_EXPRESSION ${emv_decode_9F69_test2_regex}
+	)
+
+	# Test decoding of 9F69 for kernel C-3
+	add_test(NAME emv_decode_9F69_test3
+		COMMAND emv-decode --tlv 9F690701ABCDEF120000
+			--mcc-json ${MCC_JSON_BUILD_PATH}
+	)
+	string(CONCAT emv_decode_9F69_test3_regex
+		"^9F69 \\| Card Authentication Related Data : \\[7\\] 01 AB CD EF 12 00 00[\r\n]"
+		"  - fDDA Version Number: 1[\r\n]"
+		"  - Card Unpredictable Number: ABCDEF12[\r\n]$"
+	)
+	set_tests_properties(emv_decode_9F69_test3
+		PROPERTIES
+			PASS_REGULAR_EXPRESSION ${emv_decode_9F69_test3_regex}
 	)
 
 	# Validate example EMV configuration against XML Schema Definition

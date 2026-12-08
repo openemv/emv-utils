@@ -2,7 +2,7 @@
  * @file emv_utils_config.h
  * @brief Definitions related to emv-utils build configuration
  *
- * Copyright 2023-2024 Leon Lynch
+ * Copyright 2023-2024, 2026 Leon Lynch
  *
  * This library is free software; you can redistribute it and/or
  * modify it under the terms of the GNU Lesser General Public
@@ -33,5 +33,8 @@
 // For mcc-codes
 #cmakedefine MCC_JSON_BUILD_PATH "@MCC_JSON_BUILD_PATH@"
 #cmakedefine MCC_JSON_INSTALL_PATH "@MCC_JSON_INSTALL_PATH@"
+
+// Maximum nesting depth of BER constructed fields
+#define EMV_UTILS_MAX_BER_DEPTH (16)
 
 #endif

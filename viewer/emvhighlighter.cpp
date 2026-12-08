@@ -31,6 +31,7 @@
 
 #include <type_traits>
 #include <cstddef>
+#include <cstdint>
 #include <cctype>
 
 // Qt containers may perform a deep copy when begin() is called by a range-
@@ -87,11 +88,14 @@ static bool parseBerData(
 		tagFunc(*totalValidBytes, tlv.tag);
 
 		if (iso8825_ber_is_constructed(&tlv)) {
+			std::size_t headerLength = tlv.value - (static_cast<const std::uint8_t*>(ptr) + validBytes);
+			std::size_t eocLength = fieldLength - headerLength - tlv.length;
+
 			// If the field is constructed, only consider the tag and length
 			// to be valid until the value has been parsed. The fields inside
 			// the value will be added when they are parsed.
-			validBytes += (fieldLength - tlv.length);
-			*totalValidBytes += (fieldLength - tlv.length);
+			validBytes += headerLength;
+			*totalValidBytes += headerLength;
 
 			// Recursively parse constructed fields
 			bool valid;
@@ -111,6 +115,10 @@ static bool parseBerData(
 				return false;
 			}
 			validBytes += tlv.length;
+
+			// Consider end-of-content octets, if any, to be valid
+			validBytes += eocLength;
+			*totalValidBytes += eocLength;
 
 		} else {
 			// If the field is not constructed, consider all of the bytes to
