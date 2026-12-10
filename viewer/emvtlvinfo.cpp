@@ -2,7 +2,7 @@
  * @file emvtlvinfo.cpp
  * @brief Abstraction for information related to decoded EMV fields
  *
- * Copyright 2025 Leon Lynch
+ * Copyright 2025=2026 Leon Lynch
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -96,7 +96,7 @@ EmvTlvInfo::EmvTlvInfo(const struct iso8825_tlv_t* tlv)
 	// the QByteArray content.
 	m_valueStr = QString::fromUtf8(
 		valueStr.constData(),
-		qstrnlen(valueStr.constData(), valueStr.size() - 1)
+		qstrnlen(valueStr.constData(), valueStr.size())
 	);
 
 	m_constructed = iso8825_ber_is_constructed(tlv);
